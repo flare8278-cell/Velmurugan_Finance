@@ -45,6 +45,11 @@ import {
   summarizeBorrowerHome,
   toPaise
 } from './borrowerLedger';
+import {
+  getPaymentClientOptions,
+  getPaymentSelectableLoans,
+  resolveInitialPaymentSelection
+} from './paymentSelection';
 import type {
   Client,
   InstallmentAllocation,
@@ -150,6 +155,7 @@ export default function App() {
   const [vaultRow, setVaultRow] = useState<VaultRow | null>(null);
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentClient, setPaymentClient] = useState('');
   const [paymentLoan, setPaymentLoan] = useState('');
   const [loanTermsMode, setLoanTermsMode] = useState<'monthly_remaining_v1' | 'installment_flat_v1'>('monthly_remaining_v1');
   const [loanAmountDraft, setLoanAmountDraft] = useState('');
@@ -189,6 +195,9 @@ export default function App() {
     setPurgeSafetyResult('');
     setChosenClient('');
     setChosenLoan('');
+    setPaymentClient('');
+    setPaymentLoan('');
+    setPaymentAmount('');
     setThread('');
     setLoadError('');
     setSearch('');
@@ -357,6 +366,9 @@ export default function App() {
         if (!saving) {
           setModal(null);
           setActiveClient(null);
+          setPaymentClient('');
+          setPaymentLoan('');
+          setPaymentAmount('');
         }
       }
     };
@@ -366,19 +378,18 @@ export default function App() {
 
   function open(kind: Modal, client = '', loan = '') {
     setFormError('');
-    setChosenClient(client);
+    if (kind !== 'payment') {
+      setChosenClient(client);
+    }
     setChosenLoan(loan);
     setLoanTermsMode('monthly_remaining_v1');
     setLoanAmountDraft('');
     setLoanRateDraft('');
     setLoanMonthsDraft('12');
     setLoanDateDraft(businessDate());
-    setPaymentLoan(
-      loan ||
-        data.loans.find(l => Number(l.balance.max_payment ?? l.balance.total) > 0)
-          ?.id ||
-        ''
-    );
+    const initialPayment = resolveInitialPaymentSelection(data.loans, client, loan);
+    setPaymentClient(initialPayment.clientId);
+    setPaymentLoan(initialPayment.loanId);
     setPaymentAmount('');
     requestId.current = crypto.randomUUID();
     setModal(kind);
@@ -393,6 +404,9 @@ export default function App() {
   function close() {
     setModal(null);
     setActiveClient(null);
+    setPaymentClient('');
+    setPaymentLoan('');
+    setPaymentAmount('');
     setFormError('');
   }
 
@@ -560,6 +574,9 @@ export default function App() {
         notify('Question saved.');
       }
       setModal(null);
+      setPaymentClient('');
+      setPaymentLoan('');
+      setPaymentAmount('');
       await reload();
     } catch (e) {
       setFormError(errorMessage(e));
@@ -700,7 +717,18 @@ export default function App() {
     }, 0)
   };
 
-  const selectedPaymentLoan = loan(paymentLoan);
+  const paymentClientOptions = getPaymentClientOptions(
+    data.clients,
+    data.loans,
+    paymentClient
+  );
+  const visiblePaymentLoans = getPaymentSelectableLoans(data.loans, paymentClient);
+  const effectivePaymentLoan = visiblePaymentLoans.some(l => l.id === paymentLoan)
+    ? paymentLoan
+    : '';
+  const selectedPaymentLoan = effectivePaymentLoan
+    ? loan(effectivePaymentLoan)
+    : undefined;
   const selectedPaymentInstallments = selectedPaymentLoan
     ? (data.installments || []).filter(i => i.loan_id === selectedPaymentLoan.id)
     : [];
@@ -2470,18 +2498,48 @@ export default function App() {
               )}
               {modal === 'payment' && (
                 <>
-                  <label htmlFor="payment-modal-loan-select">Loan</label>
-                  <select
-                    id="payment-modal-loan-select"
-                    name="loan"
-                    value={paymentLoan}
-                    onChange={e => setPaymentLoan(e.target.value)}
-                    required
-                  >
-                    <option value="">Select a loan</option>
-                    {data.loans
-                      .filter(l => Number(l.balance.max_payment ?? l.balance.total) > 0)
-                      .map(l => (
+                  <label htmlFor="payment-modal-client-select">
+                    Client
+                    <select
+                      id="payment-modal-client-select"
+                      value={paymentClient}
+                      onChange={e => {
+                        const nextClient = e.target.value;
+                        setPaymentClient(nextClient);
+                        const nextLoans = getPaymentSelectableLoans(
+                          data.loans,
+                          nextClient
+                        );
+                        setPaymentLoan(nextLoans[0]?.id || '');
+                        setPaymentAmount('');
+                      }}
+                    >
+                      <option value="">All clients</option>
+                      {paymentClientOptions.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} · {c.customer_code}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label htmlFor="payment-modal-loan-select">
+                    Loan
+                    <select
+                      id="payment-modal-loan-select"
+                      name="loan"
+                      value={effectivePaymentLoan}
+                      onChange={e => setPaymentLoan(e.target.value)}
+                      required
+                    >
+                      <option value="">
+                        {visiblePaymentLoans.length
+                          ? 'Select a loan'
+                          : paymentClient
+                          ? 'No unpaid loans for this client'
+                          : 'No unpaid loans available'}
+                      </option>
+                      {visiblePaymentLoans.map(l => (
                         <option key={l.id} value={l.id}>
                           {client(l.client_id)?.name} · {l.id.slice(0, 8)} ·{' '}
                           {isInstallmentLoan(l)
@@ -2489,7 +2547,16 @@ export default function App() {
                             : `${money(l.balance.total)} (Principal: ${money(l.balance.principal)}, Interest: ${money(l.balance.interest)})`}
                         </option>
                       ))}
-                  </select>
+                    </select>
+                  </label>
+
+                  {visiblePaymentLoans.length === 0 && (
+                    <p className="fine" style={{marginTop: 0}}>
+                      {paymentClient
+                        ? 'This client has no unpaid loans to collect.'
+                        : 'There are currently no unpaid loans to collect.'}
+                    </p>
+                  )}
 
                   <label htmlFor="payment-modal-amount-input">
                     Amount received (₹)
@@ -2499,8 +2566,13 @@ export default function App() {
                       type="number"
                       required
                       min="0.01"
-                      max={Math.min(100000000, selectedPaymentMax)}
+                      max={
+                        selectedPaymentLoan
+                          ? Math.min(100000000, selectedPaymentMax)
+                          : 100000000
+                      }
                       step="0.01"
+                      disabled={!visiblePaymentLoans.length}
                       value={paymentAmount}
                       onChange={e => setPaymentAmount(e.target.value)}
                       placeholder="Enter repayment amount"
@@ -2761,7 +2833,13 @@ export default function App() {
               )}
               <ErrorText message={formError} />
               {modal !== 'delete_client' && modal !== 'purge_ledger' && (
-                <button type="submit" className="button primary full" disabled={saving}>
+                <button
+                  type="submit"
+                  className="button primary full"
+                  disabled={
+                    saving || (modal === 'payment' && !visiblePaymentLoans.length)
+                  }
+                >
                   <span>{saving ? 'Saving securely…' : 'Save to Supabase'}</span>
                   {!saving && <ArrowRightIcon size={14} />}
                 </button>
