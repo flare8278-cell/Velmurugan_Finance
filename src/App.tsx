@@ -27,19 +27,25 @@ import {
   ShieldIcon
 } from './icons';
 import {generateDocxArchive, downloadDocx} from './docxArchive';
-import {calculateFlatInstallments} from './installments';
+import {calculateMonthlyRateInstallments} from './installments';
 import {
   allocateLoanInstallments,
   allocateLoanInterestCharges,
   buildReceiptHtml,
+  followingHalfMonthEndYmd,
   followingMonthEndYmd,
   formatReceiptFilename,
   fromPaise,
+  getExpectedInstallmentCount,
   getInstallmentReceipts,
+  getInstallmentTotalRatePercent,
   getLoanPayments,
   isFlatInstallmentLoan,
   isInstallmentLoan,
+  isLegacyFlatTotalLoan,
   isLoanClosed,
+  isMonthlyRateFlatInstallmentLoan,
+  isSemimonthlyInstallmentLoan,
   partitionAndSortBorrowerLoans,
   previewInstallmentPaymentAllocation,
   summarizeBorrowerHome,
@@ -53,6 +59,7 @@ import {
 import type {
   Client,
   InstallmentAllocation,
+  InstallmentFrequency,
   InterestCharge,
   Loan,
   LoanInstallment,
@@ -157,7 +164,8 @@ export default function App() {
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentClient, setPaymentClient] = useState('');
   const [paymentLoan, setPaymentLoan] = useState('');
-  const [loanTermsMode, setLoanTermsMode] = useState<'monthly_remaining_v1' | 'installment_flat_v1'>('monthly_remaining_v1');
+  const [loanTermsMode, setLoanTermsMode] = useState<'monthly_remaining_v1' | 'installment_flat_v2'>('monthly_remaining_v1');
+  const [loanInstallmentFrequency, setLoanInstallmentFrequency] = useState<InstallmentFrequency>('monthly');
   const [loanAmountDraft, setLoanAmountDraft] = useState('');
   const [loanRateDraft, setLoanRateDraft] = useState('');
   const [loanMonthsDraft, setLoanMonthsDraft] = useState('12');
@@ -383,6 +391,7 @@ export default function App() {
     }
     setChosenLoan(loan);
     setLoanTermsMode('monthly_remaining_v1');
+    setLoanInstallmentFrequency('monthly');
     setLoanAmountDraft('');
     setLoanRateDraft('');
     setLoanMonthsDraft('12');
@@ -472,14 +481,15 @@ export default function App() {
         notify('Ledger permanently purged.');
         setPurgeInput('');
       } else if (modal === 'loan') {
-        if (loanTermsMode === 'installment_flat_v1') {
-          await rpc('finance_disburse_installments_flat', {
+        if (loanTermsMode === 'installment_flat_v2') {
+          await rpc('finance_disburse_installments_v2', {
             p_request: requestId.current,
             p_client: f.get('client'),
             p_amount: Number(f.get('amount')),
             p_rate: Number(f.get('rate')),
             p_date: f.get('date'),
             p_months: Number(f.get('months')),
+            p_frequency: loanInstallmentFrequency,
             p_terms_approved: f.get('approve') === 'on'
           });
           notify('Installment loan and frozen schedule saved to Supabase.');
@@ -1843,7 +1853,9 @@ export default function App() {
                             <strong>Loan #{l.id.slice(0, 8).toUpperCase()}</strong>
                             <small>
                               Disbursed {date(l.disbursed_on)} ·{' '}
-                              {isFlatInstallmentLoan(l)
+                              {isMonthlyRateFlatInstallmentLoan(l)
+                                ? `${l.monthly_rate}%/mo (${getInstallmentTotalRatePercent(l)}% total) · ${l.installment_months} mo${isSemimonthlyInstallmentLoan(l) ? ` · ${getExpectedInstallmentCount(l)}x every 15 days` : ''}`
+                                : isLegacyFlatTotalLoan(l)
                                 ? `${l.monthly_rate}% total · ${l.installment_months} mo`
                                 : isInstallmentLoan(l)
                                 ? `${l.monthly_rate}% / month · ${l.installment_months} mo`
@@ -2321,15 +2333,45 @@ export default function App() {
                         type="button"
                         className={
                           'loan-scope-btn ' +
-                          (loanTermsMode === 'installment_flat_v1' ? 'active' : '')
+                          (loanTermsMode === 'installment_flat_v2' ? 'active' : '')
                         }
-                        aria-pressed={loanTermsMode === 'installment_flat_v1'}
-                        onClick={() => setLoanTermsMode('installment_flat_v1')}
+                        aria-pressed={loanTermsMode === 'installment_flat_v2'}
+                        onClick={() => setLoanTermsMode('installment_flat_v2')}
                       >
-                        Total-interest installments
+                        Installments
                       </button>
                     </div>
                   </div>
+
+                  {loanTermsMode === 'installment_flat_v2' && (
+                    <div className="loan-terms-toggle-block">
+                      <span className="loan-terms-label">Installment schedule</span>
+                      <div className="loan-scope-bar" role="group" aria-label="Installment frequency">
+                        <button
+                          type="button"
+                          className={
+                            'loan-scope-btn ' +
+                            (loanInstallmentFrequency === 'monthly' ? 'active' : '')
+                          }
+                          aria-pressed={loanInstallmentFrequency === 'monthly'}
+                          onClick={() => setLoanInstallmentFrequency('monthly')}
+                        >
+                          Monthly (month end)
+                        </button>
+                        <button
+                          type="button"
+                          className={
+                            'loan-scope-btn ' +
+                            (loanInstallmentFrequency === 'semimonthly' ? 'active' : '')
+                          }
+                          aria-pressed={loanInstallmentFrequency === 'semimonthly'}
+                          onClick={() => setLoanInstallmentFrequency('semimonthly')}
+                        >
+                          Every 15 days (15th &amp; month end)
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="fields">
                     <Field
@@ -2344,11 +2386,7 @@ export default function App() {
                       step="0.01"
                     />
                     <Field
-                      label={
-                        loanTermsMode === 'installment_flat_v1'
-                          ? 'Total interest rate (%)'
-                          : 'Monthly rate (%)'
-                      }
+                      label="Monthly interest rate (%)"
                       name="rate"
                       type="number"
                       value={loanRateDraft}
@@ -2369,7 +2407,7 @@ export default function App() {
                       max={businessDate()}
                       required
                     />
-                    {loanTermsMode === 'installment_flat_v1' && (
+                    {loanTermsMode === 'installment_flat_v2' && (
                       <Field
                         label="Installment months"
                         name="months"
@@ -2384,25 +2422,35 @@ export default function App() {
                     )}
                   </div>
 
-                  {loanTermsMode === 'installment_flat_v1' &&
+                  {loanTermsMode === 'installment_flat_v2' &&
                     (() => {
                       const pPaise = toPaise(loanAmountDraft);
                       const rPct = Number(loanRateDraft || 0);
                       const mNum = Number(loanMonthsDraft || 0);
-                      let schedule: ReturnType<typeof calculateFlatInstallments> | null = null;
+                      const totalRatePct = Number((rPct * mNum).toFixed(4));
+                      const isSemimonthly = loanInstallmentFrequency === 'semimonthly';
+                      let schedule: ReturnType<typeof calculateMonthlyRateInstallments> | null = null;
                       let previewErr = '';
                       if (loanAmountDraft && loanMonthsDraft) {
                         try {
-                          schedule = calculateFlatInstallments(pPaise, rPct, mNum);
+                          schedule = calculateMonthlyRateInstallments(
+                            pPaise,
+                            rPct,
+                            mNum,
+                            loanInstallmentFrequency
+                          );
                         } catch (err) {
                           previewErr = (err as Error).message;
                         }
                       }
-                      let dueCursor = followingMonthEndYmd(loanDateDraft);
+                      const advanceDue = isSemimonthly
+                        ? followingHalfMonthEndYmd
+                        : followingMonthEndYmd;
+                      let dueCursor = advanceDue(loanDateDraft);
                       const scheduleWithDates = schedule
                         ? schedule.map(row => {
                             const rowDue = dueCursor;
-                            dueCursor = followingMonthEndYmd(dueCursor);
+                            dueCursor = advanceDue(dueCursor);
                             return {...row, dueOn: rowDue};
                           })
                         : [];
@@ -2422,8 +2470,15 @@ export default function App() {
                             <span>Frozen Installment Schedule Preview</span>
                             {schedule && schedule[0] && (
                               <span className="pill">
-                                {equalInstallments ? 'EMI ' : 'EMI ≈ '}
-                                {money(fromPaise(schedule[0].payment))}/mo
+                                {isSemimonthly
+                                  ? equalInstallments
+                                    ? '15-day '
+                                    : '15-day ≈ '
+                                  : equalInstallments
+                                  ? 'EMI '
+                                  : 'EMI ≈ '}
+                                {money(fromPaise(schedule[0].payment))}
+                                {isSemimonthly ? '/due' : '/mo'}
                               </span>
                             )}
                           </div>
@@ -2431,6 +2486,14 @@ export default function App() {
                           {schedule && schedule.length > 0 && (
                             <>
                               <div className="repayment-breakdown">
+                                <div className="repayment-row">
+                                  <span>Schedule</span>
+                                  <strong>
+                                    {mNum} {mNum === 1 ? 'month' : 'months'} · {schedule.length}{' '}
+                                    {schedule.length === 1 ? 'installment' : 'installments'} (
+                                    {isSemimonthly ? '15th & month end' : 'Month end'})
+                                  </strong>
+                                </div>
                                 <div className="repayment-row">
                                   <span>First Due Date</span>
                                   <strong>
@@ -2444,13 +2507,18 @@ export default function App() {
                                   <strong>{money(fromPaise(pPaise))}</strong>
                                 </div>
                                 <div className="repayment-row">
-                                  <span>Total Interest ({rPct}% one-time)</span>
+                                  <span>
+                                    Total Interest ({rPct}%/mo × {mNum} mo = {totalRatePct}%)
+                                  </span>
                                   <strong style={{color: 'var(--gold-text)'}}>
                                     {money(fromPaise(totalInt))}
                                   </strong>
                                 </div>
                                 <div className="repayment-row highlight">
-                                  <span>Total Repayment ({schedule.length} months)</span>
+                                  <span>
+                                    Total Repayment ({schedule.length}{' '}
+                                    {schedule.length === 1 ? 'installment' : 'installments'})
+                                  </span>
                                   <strong>{money(fromPaise(totalPay))}</strong>
                                 </div>
                               </div>
@@ -2486,8 +2554,8 @@ export default function App() {
 
                   <label className="checkbox">
                     <input type="checkbox" name="approve" required />
-                    {loanTermsMode === 'installment_flat_v1'
-                      ? 'I confirm the frozen total-interest installment schedule above (one-time rate applied to original principal); payments allocate chronologically across unpaid installments, clearing interest before principal.'
+                    {loanTermsMode === 'installment_flat_v2'
+                      ? `I confirm the frozen installment schedule above (${loanRateDraft || '0'}%/mo × ${loanMonthsDraft || '0'} months = ${Number((Number(loanRateDraft || 0) * Number(loanMonthsDraft || 0)).toFixed(4))}% total interest on original principal; due ${loanInstallmentFrequency === 'semimonthly' ? 'on the 15th and month end' : 'at month end'}); payments allocate chronologically across unpaid installments, clearing interest before principal.`
                       : 'I confirm monthly simple interest on remaining principal; first interest due at the next month’s end; payments clear interest first; no compounding or extra late penalty.'}
                   </label>
                   <p className="fine">
@@ -2543,7 +2611,7 @@ export default function App() {
                         <option key={l.id} value={l.id}>
                           {client(l.client_id)?.name} · {l.id.slice(0, 8)} ·{' '}
                           {isInstallmentLoan(l)
-                            ? `${l.installment_months || ''}x EMI · Max ${money(l.balance.max_payment ?? l.balance.total)}`
+                            ? `${getExpectedInstallmentCount(l) || l.installment_months || ''}x ${isSemimonthlyInstallmentLoan(l) ? '15-day EMI' : 'EMI'} · Max ${money(l.balance.max_payment ?? l.balance.total)}`
                             : `${money(l.balance.total)} (Principal: ${money(l.balance.principal)}, Interest: ${money(l.balance.interest)})`}
                         </option>
                       ))}
@@ -3128,9 +3196,14 @@ function LoanCards({
       {loans.map(l => {
         const installmentMode = isInstallmentLoan(l);
         const flatInstallmentMode = isFlatInstallmentLoan(l);
+        const monthlyRateFlatMode = isMonthlyRateFlatInstallmentLoan(l);
+        const legacyFlatTotalMode = isLegacyFlatTotalLoan(l);
+        const semimonthlyMode = isSemimonthlyInstallmentLoan(l);
         const instLedger = installmentMode
           ? allocateLoanInstallments(l, installments, effectiveDate)
           : null;
+        const totalInstallmentsCount =
+          instLedger?.rows.length || getExpectedInstallmentCount(l) || Number(l.installment_months || 0);
         const settled = isLoanClosed(l);
         const hasAttention = installmentMode
           ? Boolean(instLedger && (instLedger.overdueCount > 0 || instLedger.dueTodayCount > 0 || Number(l.balance.interest) > 0))
@@ -3144,7 +3217,7 @@ function LoanCards({
           : Number(l.balance.interest) > 0
           ? 'Interest unpaid'
           : installmentMode
-          ? `${l.installment_months || ''}x EMI`
+          ? `${totalInstallmentsCount || ''}x ${semimonthlyMode ? '15-day EMI' : 'EMI'}`
           : 'Active';
 
         return (
@@ -3155,7 +3228,9 @@ function LoanCards({
                 <small>
                   Loan {l.id.slice(0, 8).toUpperCase()}
                   {installmentMode && l.installment_months
-                    ? flatInstallmentMode
+                    ? monthlyRateFlatMode
+                      ? ` · ${totalInstallmentsCount}x ${semimonthlyMode ? '15-day EMI' : 'monthly EMI'} (${l.installment_months} mo)`
+                      : flatInstallmentMode
                       ? ` · ${l.installment_months}x flat EMI`
                       : ` · ${l.installment_months}x reducing EMI`
                     : ''}
@@ -3168,8 +3243,14 @@ function LoanCards({
             <div className="loan-facts">
               <Fact label="Originally borrowed" value={money(l.original_principal)} />
               <Fact
-                label={flatInstallmentMode ? 'Total interest rate' : 'Monthly rate'}
-                value={flatInstallmentMode ? `${l.monthly_rate}% total` : `${l.monthly_rate}%`}
+                label={legacyFlatTotalMode ? 'Total interest rate' : 'Monthly rate'}
+                value={
+                  monthlyRateFlatMode
+                    ? `${l.monthly_rate}%/mo (${getInstallmentTotalRatePercent(l)}% total)`
+                    : legacyFlatTotalMode
+                    ? `${l.monthly_rate}% total`
+                    : `${l.monthly_rate}%`
+                }
               />
               <Fact label="Capital remaining" value={money(l.balance.principal)} />
               <Fact
@@ -3186,7 +3267,7 @@ function LoanCards({
                   <Fact label="Borrowed on" value={date(l.disbursed_on)} />
                   <Fact
                     label="Installments left"
-                    value={`${instLedger.remainingCount} / ${l.installment_months || instLedger.rows.length}`}
+                    value={`${instLedger.remainingCount} / ${totalInstallmentsCount}`}
                   />
                   <Fact
                     label="Next installment due"
@@ -3219,7 +3300,9 @@ function LoanCards({
               )}
             </div>
             <p className="fine">
-              {flatInstallmentMode
+              {monthlyRateFlatMode
+                ? `Frozen installment schedule (${l.monthly_rate}%/mo × ${l.installment_months} months = ${getInstallmentTotalRatePercent(l)}% total; due ${semimonthlyMode ? 'on 15th & month end' : 'at month end'}); payments allocate chronologically, clearing interest before principal.`
+                : flatInstallmentMode
                 ? 'Frozen total-interest installment schedule: one-time interest applied to original principal; payments allocate across installments chronologically, clearing interest before principal.'
                 : installmentMode
                 ? 'Frozen reducing-balance installment schedule: payments allocate across installments chronologically, clearing interest before principal.'
@@ -3788,6 +3871,7 @@ function BorrowerLoansView({
                 installments,
                 businessDateValue
               );
+              const instCount = instLedger.rows.length || getExpectedInstallmentCount(l) || Number(l.installment_months || 0);
               const needsAttention =
                 instLedger.overdueCount > 0 ||
                 instLedger.dueTodayCount > 0 ||
@@ -3798,9 +3882,12 @@ function BorrowerLoansView({
                 ? `${instLedger.overdueCount} overdue`
                 : instLedger.dueTodayCount > 0
                 ? `${instLedger.dueTodayCount} due today`
-                : `${instLedger.remainingCount}/${l.installment_months || instLedger.rows.length} left`;
+                : `${instLedger.remainingCount}/${instCount} left`;
 
               const isFlat = isFlatInstallmentLoan(l);
+              const isMonthlyRateFlat = isMonthlyRateFlatInstallmentLoan(l);
+              const isLegacyFlatTotal = isLegacyFlatTotalLoan(l);
+              const isSemi = isSemimonthlyInstallmentLoan(l);
               return (
                 <article
                   className="loan-card loan-card-action"
@@ -3817,8 +3904,14 @@ function BorrowerLoansView({
                       </h2>
                       <small>
                         Disbursed on {date(l.disbursed_on)} ·{' '}
-                        {l.installment_months || instLedger.rows.length}
-                        {isFlat ? 'x flat EMI' : 'x reducing EMI'}
+                        {instCount}
+                        {isMonthlyRateFlat
+                          ? isSemi
+                            ? `x 15-day EMI (${l.installment_months} mo)`
+                            : 'x monthly EMI'
+                          : isFlat
+                          ? 'x flat EMI'
+                          : 'x reducing EMI'}
                       </small>
                     </div>
                     <span className={'badge ' + (needsAttention && !settled ? 'warm' : '')}>
@@ -3835,9 +3928,11 @@ function BorrowerLoansView({
                       value={String(instLedger.overdueCount)}
                     />
                     <Fact
-                      label={isFlat ? 'Total interest' : 'Monthly rate'}
+                      label={isLegacyFlatTotal ? 'Total interest' : 'Monthly rate'}
                       value={
-                        isFlat
+                        isMonthlyRateFlat
+                          ? `${l.monthly_rate}%/mo (${getInstallmentTotalRatePercent(l)}% total) · ${l.installment_months}m`
+                          : isLegacyFlatTotal
                           ? `${l.monthly_rate}% total · ${l.installment_months || instLedger.rows.length}m`
                           : `${l.monthly_rate}% · ${l.installment_months || instLedger.rows.length}m`
                       }
@@ -4073,7 +4168,12 @@ function BorrowerLoansView({
     const nextInst = instLedger.nextInstallment;
 
     const isFlat = isFlatInstallmentLoan(activeLoan);
+    const isMonthlyRateFlat = isMonthlyRateFlatInstallmentLoan(activeLoan);
+    const isSemi = isSemimonthlyInstallmentLoan(activeLoan);
     const monthsCount = activeLoan.installment_months || instLedger.rows.length;
+    const totalInstCount =
+      instLedger.rows.length || getExpectedInstallmentCount(activeLoan) || monthsCount;
+    const totalRatePct = getInstallmentTotalRatePercent(activeLoan);
     return (
       <>
         <div className="borrower-back-bar">
@@ -4090,7 +4190,9 @@ function BorrowerLoansView({
           eyebrow={'LOAN #' + activeLoan.id.slice(0, 8).toUpperCase()}
           title="Installment schedule & paid history."
           subtitle={
-            isFlat
+            isMonthlyRateFlat
+              ? `Disbursed on ${date(activeLoan.disbursed_on)} · ${totalInstCount} installments (${monthsCount} mo${isSemi ? ', every 15 days' : ''}) at ${activeLoan.monthly_rate}%/mo (${totalRatePct}% total)`
+              : isFlat
               ? `Disbursed on ${date(activeLoan.disbursed_on)} · ${monthsCount} installments at ${activeLoan.monthly_rate}% total interest`
               : `Disbursed on ${date(activeLoan.disbursed_on)} · ${monthsCount}x reducing EMI at ${activeLoan.monthly_rate}%/month`
           }
@@ -4161,14 +4263,20 @@ function BorrowerLoansView({
             <Fact label="First due date" value={date(activeLoan.first_due_on)} />
             <Fact
               label="Term"
-              value={`${activeLoan.installment_months || instLedger.rows.length} months`}
+              value={
+                isMonthlyRateFlat
+                  ? `${monthsCount} months (${totalInstCount} ${isSemi ? 'every 15 days' : 'monthly'})`
+                  : `${activeLoan.installment_months || instLedger.rows.length} months`
+              }
             />
           </div>
 
           <div className="borrower-allocation-note">
             <strong>Terms ({activeLoan.terms_code || 'installment_flat_v1'}):</strong>
             <span>
-              {isFlat
+              {isMonthlyRateFlat
+                ? ` Frozen installment schedule (${activeLoan.monthly_rate}%/month × ${monthsCount} months = ${totalRatePct}% total interest on original principal; due ${isSemi ? 'on the 15th and month end' : 'at month end'}): payments allocate chronologically across installments, clearing interest before principal on each installment.`
+                : isFlat
                 ? ` Frozen total-interest schedule (${activeLoan.monthly_rate}% applied once to original principal): payments allocate chronologically across installments, clearing interest before principal on each installment.`
                 : ' Frozen reducing-balance schedule: payments allocate chronologically across installments, clearing interest before principal on each installment.'}
             </span>

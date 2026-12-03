@@ -37,7 +37,10 @@ export type Client = {
 export type LoanTermsCode =
   | 'monthly_remaining_v1'
   | 'installment_reducing_v1'
-  | 'installment_flat_v1';
+  | 'installment_flat_v1'
+  | 'installment_flat_v2';
+
+export type InstallmentFrequency = 'monthly' | 'semimonthly';
 
 export type Loan = {
   id: string;
@@ -49,6 +52,7 @@ export type Loan = {
   next_due_on: string;
   terms_code?: LoanTermsCode | string;
   installment_months?: number | null;
+  installment_frequency?: InstallmentFrequency | null;
   balance: {
     principal: number;
     interest: number;

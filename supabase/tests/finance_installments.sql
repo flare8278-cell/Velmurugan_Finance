@@ -401,6 +401,16 @@ begin
     perform finance_private.generate_flat_installment_schedule(gen_random_uuid(), 1000, 1, (now() at time zone 'Asia/Kolkata')::date, 3);
     raise exception 'TEST FAIL: client invoked private flat schedule helper';
   exception when insufficient_privilege then null; end;
+
+  begin
+    perform public.finance_disburse_installments_v2(gen_random_uuid(), current_setting('test.inst.c1')::uuid, 1000, 4, (now() at time zone 'Asia/Kolkata')::date, 10, 'semimonthly', true);
+    raise exception 'TEST FAIL: client created v2 installment loan';
+  exception when insufficient_privilege then null; end;
+
+  begin
+    perform finance_private.generate_monthly_rate_installment_schedule(gen_random_uuid(), 1000, 4, (now() at time zone 'Asia/Kolkata')::date, 10, 'semimonthly');
+    raise exception 'TEST FAIL: client invoked private v2 schedule helper';
+  exception when insufficient_privilege then null; end;
 end $$;
 
 -- Disabled client session cannot read installment schedules or allocations via RLS
@@ -422,6 +432,165 @@ begin
 end $$;
 reset role;
 update public.finance_clients set active = true where id = :'c1';
+
+-- 2b. Verify installment_flat_v2 (monthly_rate * months, monthly end-of-month and 15-day 15th & month-end schedules)
+reset role;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-000000000301","session_id":"00000000-0000-0000-0000-000000000310"}',
+  false
+);
+set local role authenticated;
+
+do $$
+declare
+  v_c3 uuid;
+  v_loan_m uuid;
+  v_loan_s uuid;
+  v_loan_s_dup uuid;
+  v_loan_high uuid;
+  v_cnt int;
+  v_sum_p numeric;
+  v_sum_i numeric;
+  v_sum_t numeric;
+  v_dates text;
+  v_snap jsonb;
+  v_pay public.finance_payments;
+  v_today date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  v_c3 := public.finance_create_client('INST003', 'Installment V2 Client');
+
+  -- 10,000 at 4%/month for 10 months = 40% total (14,000), Monthly (10 installments of 1,400),
+  -- disbursed on 24th -> first due at end of following month (never 24th)
+  v_loan_m := public.finance_disburse_installments_v2(
+    '00000000-0000-0000-0000-000000000340',
+    v_c3,
+    10000,
+    4,
+    '2025-11-24'::date,
+    10,
+    'monthly',
+    true
+  );
+  select count(*), sum(principal_due), sum(interest_due), sum(total_due)
+    into v_cnt, v_sum_p, v_sum_i, v_sum_t
+    from public.finance_loan_installments
+    where loan_id = v_loan_m;
+  if v_cnt <> 10 or v_sum_p <> 10000.00 or v_sum_i <> 4000.00 or v_sum_t <> 14000.00 then
+    raise exception 'TEST FAIL: v2 monthly 4%% x 10m mismatch: cnt=%, p=%, i=%, t=%', v_cnt, v_sum_p, v_sum_i, v_sum_t;
+  end if;
+  select string_agg(due_on::text, ',' order by installment_number)
+    into v_dates
+    from public.finance_loan_installments
+    where loan_id = v_loan_m and installment_number <= 3;
+  if v_dates <> '2025-12-31,2026-01-31,2026-02-28' then
+    raise exception 'TEST FAIL: v2 monthly due dates from 24th mismatch: %', v_dates;
+  end if;
+
+  -- 10,000 at 4%/month for 10 months = 40% total (14,000), Every 15 days -> 20 installments of 700,
+  -- disbursed on 24th -> 15th & end of month (never 24th)
+  v_loan_s := public.finance_disburse_installments_v2(
+    '00000000-0000-0000-0000-000000000341',
+    v_c3,
+    10000,
+    4,
+    '2025-11-24'::date,
+    10,
+    'semimonthly',
+    true
+  );
+  select count(*), sum(principal_due), sum(interest_due), sum(total_due)
+    into v_cnt, v_sum_p, v_sum_i, v_sum_t
+    from public.finance_loan_installments
+    where loan_id = v_loan_s;
+  if v_cnt <> 20 or v_sum_p <> 10000.00 or v_sum_i <> 4000.00 or v_sum_t <> 14000.00 then
+    raise exception 'TEST FAIL: v2 semimonthly 4%% x 10m mismatch: cnt=%, p=%, i=%, t=%', v_cnt, v_sum_p, v_sum_i, v_sum_t;
+  end if;
+  if exists (
+    select 1 from public.finance_loan_installments
+    where loan_id = v_loan_s and (principal_due <> 500.00 or interest_due <> 200.00 or total_due <> 700.00)
+  ) then
+    raise exception 'TEST FAIL: v2 semimonthly rows should each be 500 principal + 200 interest = 700';
+  end if;
+  select string_agg(due_on::text, ',' order by installment_number)
+    into v_dates
+    from public.finance_loan_installments
+    where loan_id = v_loan_s and installment_number <= 6;
+  if v_dates <> '2025-12-15,2025-12-31,2026-01-15,2026-01-31,2026-02-15,2026-02-28' then
+    raise exception 'TEST FAIL: v2 semimonthly due dates from 24th mismatch: %', v_dates;
+  end if;
+
+  -- Idempotency & payload mismatch on frequency
+  v_loan_s_dup := public.finance_disburse_installments_v2(
+    '00000000-0000-0000-0000-000000000341',
+    v_c3,
+    10000, 4, '2025-11-24'::date, 10, 'semimonthly', true
+  );
+  if v_loan_s_dup <> v_loan_s then
+    raise exception 'TEST FAIL: v2 semimonthly retry returned wrong id';
+  end if;
+  begin
+    perform public.finance_disburse_installments_v2(
+      '00000000-0000-0000-0000-000000000341',
+      v_c3,
+      10000, 4, '2025-11-24'::date, 10, 'monthly', true
+    );
+    raise exception 'TEST FAIL: v2 frequency mismatch accepted';
+  exception when others then
+    if sqlerrm not like '%payload mismatch%' then raise; end if;
+  end;
+
+  -- 5%/mo for 24 months = 120% total (> 100%) on semimonthly schedule + day <= 15 check (2025-12-03 -> 2025-12-31, 2026-01-15...)
+  v_loan_high := public.finance_disburse_installments_v2(
+    '00000000-0000-0000-0000-000000000342',
+    v_c3,
+    10000,
+    5,
+    '2025-12-03'::date,
+    24,
+    'semimonthly',
+    true
+  );
+  select count(*), sum(principal_due), sum(interest_due), sum(total_due)
+    into v_cnt, v_sum_p, v_sum_i, v_sum_t
+    from public.finance_loan_installments
+    where loan_id = v_loan_high;
+  if v_cnt <> 48 or v_sum_p <> 10000.00 or v_sum_i <> 12000.00 or v_sum_t <> 22000.00 then
+    raise exception 'TEST FAIL: v2 5%%/mo x 24m (120%% total) mismatch: cnt=%, p=%, i=%, t=%', v_cnt, v_sum_p, v_sum_i, v_sum_t;
+  end if;
+  select string_agg(due_on::text, ',' order by installment_number)
+    into v_dates
+    from public.finance_loan_installments
+    where loan_id = v_loan_high and installment_number <= 3;
+  if v_dates <> '2025-12-31,2026-01-15,2026-01-31' then
+    raise exception 'TEST FAIL: v2 semimonthly from 3rd mismatch: %', v_dates;
+  end if;
+
+  -- Verify snapshot and payment allocation on v2 semimonthly loan
+  v_snap := public.finance_loan_snapshot(v_loan_s);
+  if (v_snap->>'installment_frequency') <> 'semimonthly' or (v_snap->>'max_payment')::numeric <> 14000.00 then
+    raise exception 'TEST FAIL: v2 snapshot mismatch: %', v_snap;
+  end if;
+  v_pay := public.finance_record_payment(
+    '00000000-0000-0000-0000-000000000343',
+    v_loan_s,
+    700.00,
+    v_today,
+    'upi',
+    'V2-SEMI-1'
+  );
+  if v_pay.interest_paid <> 200.00 or v_pay.principal_paid <> 500.00 then
+    raise exception 'TEST FAIL: v2 semimonthly payment split mismatch: %', v_pay;
+  end if;
+
+  -- Reject rate edits on v2 frozen schedule
+  begin
+    perform public.finance_update_loan_rate(v_loan_s, 3.0);
+    raise exception 'TEST FAIL: rate edit allowed on installment_flat_v2';
+  exception when others then
+    if sqlerrm not like '%frozen installment%' then raise; end if;
+  end;
+end $$;
 
 -- 3. Verify client history deletion and full ledger purge cascade cleanly
 reset role;

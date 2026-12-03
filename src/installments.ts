@@ -6,6 +6,8 @@ export type Installment = {
   remainingPrincipal: number;
 };
 
+export type InstallmentScheduleFrequency = 'monthly' | 'semimonthly';
+
 /** Amounts are integer paise. Legacy reducing-balance monthly EMI calculator preserved for existing schedules. */
 export function calculateInstallments(
   principalPaise: number,
@@ -37,6 +39,43 @@ export function calculateInstallments(
   });
 }
 
+function splitFlatInstallments(
+  principalPaise: number,
+  totalInterestPaise: number,
+  installmentCount: number
+): Installment[] {
+  const totalRepaymentPaise = principalPaise + totalInterestPaise;
+  const targetPayment = Math.floor((2 * totalRepaymentPaise + installmentCount) / (2 * installmentCount));
+  const idealInterest = Math.floor((2 * totalInterestPaise + installmentCount) / (2 * installmentCount));
+
+  let remainingPrincipal = principalPaise;
+  let remainingInterest = totalInterestPaise;
+
+  return Array.from({length: installmentCount}, (_, index) => {
+    const remainingRows = installmentCount - index - 1;
+    let principal: number;
+    let interest: number;
+    if (remainingRows === 0) {
+      principal = remainingPrincipal;
+      interest = remainingInterest;
+    } else {
+      const maxPrincipal = remainingPrincipal - remainingRows;
+      interest = Math.max(0, Math.min(remainingInterest, idealInterest));
+      const rawPrincipal = targetPayment - interest;
+      principal = Math.max(1, Math.min(maxPrincipal, rawPrincipal));
+    }
+    remainingPrincipal -= principal;
+    remainingInterest -= interest;
+    return {
+      number: index + 1,
+      principal,
+      interest,
+      payment: principal + interest,
+      remainingPrincipal
+    };
+  });
+}
+
 /**
  * Amounts are integer paise. Applies a one-time total interest percentage
  * to original principal (e.g. 20000 at 20% = 24000) and splits across `months`,
@@ -61,34 +100,38 @@ export function calculateFlatInstallments(
   const totalInterestPaise = Number(
     (BigInt(principalPaise) * BigInt(rateScaled) * 2n + 1_000_000n) / 2_000_000n
   );
-  const totalRepaymentPaise = principalPaise + totalInterestPaise;
-  const targetPayment = Math.floor((2 * totalRepaymentPaise + months) / (2 * months));
-  const idealInterest = Math.floor((2 * totalInterestPaise + months) / (2 * months));
+  return splitFlatInstallments(principalPaise, totalInterestPaise, months);
+}
 
-  let remainingPrincipal = principalPaise;
-  let remainingInterest = totalInterestPaise;
+/**
+ * Amounts are integer paise. Multiplies monthly interest rate by `months` to get
+ * total interest (e.g. 4%/mo x 10 mo = 40%) and splits across `months` (monthly)
+ * or `months * 2` (every 15 days), matching PostgreSQL
+ * `finance_private.generate_monthly_rate_installment_schedule` bit-for-bit.
+ */
+export function calculateMonthlyRateInstallments(
+  principalPaise: number,
+  monthlyRatePercent: number,
+  months: number,
+  frequency: InstallmentScheduleFrequency = 'monthly'
+): Installment[] {
+  if (!Number.isInteger(months) || months < 1 || months > 360) {
+    throw new RangeError('Enter a repayment term between 1 and 360 months.');
+  }
+  if (frequency !== 'monthly' && frequency !== 'semimonthly') {
+    throw new RangeError('Select monthly or every 15 days installment frequency.');
+  }
+  const installmentCount = frequency === 'semimonthly' ? months * 2 : months;
+  if (!Number.isSafeInteger(principalPaise) || principalPaise < installmentCount || principalPaise > 10_000_000_000) {
+    throw new RangeError('Enter a valid loan principal.');
+  }
+  if (!Number.isFinite(monthlyRatePercent) || monthlyRatePercent < 0 || monthlyRatePercent > 100) {
+    throw new RangeError('Enter a monthly interest rate between 0 and 100%.');
+  }
 
-  return Array.from({length: months}, (_, index) => {
-    const remainingMonths = months - index - 1;
-    let principal: number;
-    let interest: number;
-    if (remainingMonths === 0) {
-      principal = remainingPrincipal;
-      interest = remainingInterest;
-    } else {
-      const maxPrincipal = remainingPrincipal - remainingMonths;
-      interest = Math.max(0, Math.min(remainingInterest, idealInterest));
-      const rawPrincipal = targetPayment - interest;
-      principal = Math.max(1, Math.min(maxPrincipal, rawPrincipal));
-    }
-    remainingPrincipal -= principal;
-    remainingInterest -= interest;
-    return {
-      number: index + 1,
-      principal,
-      interest,
-      payment: principal + interest,
-      remainingPrincipal
-    };
-  });
+  const rateScaled = Math.round(monthlyRatePercent * 10000);
+  const totalInterestPaise = Number(
+    (BigInt(principalPaise) * BigInt(rateScaled) * BigInt(months) * 2n + 1_000_000n) / 2_000_000n
+  );
+  return splitFlatInstallments(principalPaise, totalInterestPaise, installmentCount);
 }

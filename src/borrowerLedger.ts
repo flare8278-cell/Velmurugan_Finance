@@ -152,15 +152,63 @@ export function fromPaise(paise: number): number {
   return paise / 100;
 }
 
-export function isFlatInstallmentLoan(loan: Pick<Loan, 'terms_code'>): boolean {
+export function isLegacyFlatTotalLoan(loan: Pick<Loan, 'terms_code'>): boolean {
   return loan.terms_code === 'installment_flat_v1';
+}
+
+export function isMonthlyRateFlatInstallmentLoan(loan: Pick<Loan, 'terms_code'>): boolean {
+  return loan.terms_code === 'installment_flat_v2';
+}
+
+export function isFlatInstallmentLoan(loan: Pick<Loan, 'terms_code'>): boolean {
+  return (
+    loan.terms_code === 'installment_flat_v1' ||
+    loan.terms_code === 'installment_flat_v2'
+  );
 }
 
 export function isInstallmentLoan(loan: Pick<Loan, 'terms_code'>): boolean {
   return (
     loan.terms_code === 'installment_reducing_v1' ||
-    loan.terms_code === 'installment_flat_v1'
+    loan.terms_code === 'installment_flat_v1' ||
+    loan.terms_code === 'installment_flat_v2'
   );
+}
+
+export function isSemimonthlyInstallmentLoan(
+  loan: Pick<Loan, 'terms_code' | 'installment_frequency'>
+): boolean {
+  return (
+    loan.terms_code === 'installment_flat_v2' &&
+    loan.installment_frequency === 'semimonthly'
+  );
+}
+
+export function getInstallmentTotalRatePercent(
+  loan: Pick<Loan, 'terms_code' | 'monthly_rate' | 'installment_months'>
+): number {
+  const rate = Number(loan.monthly_rate || 0);
+  if (loan.terms_code === 'installment_flat_v2') {
+    return Number((rate * Number(loan.installment_months || 0)).toFixed(4));
+  }
+  return rate;
+}
+
+export function getExpectedInstallmentCount(
+  loan: Pick<Loan, 'terms_code' | 'installment_months' | 'installment_frequency'>
+): number {
+  const months = Number(loan.installment_months || 0);
+  if (loan.terms_code === 'installment_flat_v2' && loan.installment_frequency === 'semimonthly') {
+    return months * 2;
+  }
+  return months;
+}
+
+function formatUtcDateYmd(d: Date): string {
+  const yy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
 }
 
 export function followingMonthEndYmd(ymd: string): string {
@@ -168,11 +216,25 @@ export function followingMonthEndYmd(ymd: string): string {
   if (!m) return '';
   const year = Number(m[1]);
   const month = Number(m[2]); // 1-based month; Date.UTC(year, month + 1, 0) = last day of following month
-  const d = new Date(Date.UTC(year, month + 1, 0));
-  const yy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  return `${yy}-${mm}-${dd}`;
+  return formatUtcDateYmd(new Date(Date.UTC(year, month + 1, 0)));
+}
+
+/**
+ * Advances to the next 15-day half-month due date:
+ * days 1..15 -> end of the same month; days 16..31 -> 15th of the next month.
+ * Matches PostgreSQL `finance_private.following_half_month_end`.
+ */
+export function followingHalfMonthEndYmd(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((ymd || '').slice(0, 10));
+  if (!m) return '';
+  const year = Number(m[1]);
+  const month = Number(m[2]); // 1-based month
+  const day = Number(m[3]);
+  const d =
+    day <= 15
+      ? new Date(Date.UTC(year, month, 0))
+      : new Date(Date.UTC(year, month, 15));
+  return formatUtcDateYmd(d);
 }
 
 export function estimateMonthlyInterestPaise(
@@ -203,6 +265,7 @@ export function getPersistedInstallmentSupport(
     supported:
       termsCode === 'installment_reducing_v1' ||
       termsCode === 'installment_flat_v1' ||
+      termsCode === 'installment_flat_v2' ||
       hasRows,
     termsCode
   };
@@ -930,7 +993,9 @@ export function buildReceiptHtml(
     : '';
 
   const policyFoot =
-    termsCode === 'installment_reducing_v1' || termsCode === 'installment_flat_v1'
+    termsCode === 'installment_reducing_v1' ||
+    termsCode === 'installment_flat_v1' ||
+    termsCode === 'installment_flat_v2'
       ? `Recorded under ${escapeHtml(termsCode)} (installments allocated chronologically, interest cleared prior to principal per installment). Salem · Clear accounts.`
       : `Recorded under ${escapeHtml(termsCode)} (unpaid posted interest cleared prior to capital reduction). Salem · Clear accounts.`;
 

@@ -61,9 +61,10 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
   assert.match(appCode, /Closed loan paid receipts/, 'Closed tab must expose paid receipts for closed loans');
   assert.match(appCode, /allocateLoanInterestCharges\(/, 'Loans must allocate real interest charges');
   assert.match(appCode, /allocateLoanInstallments\(/, 'Loans must allocate persisted installment schedules');
-  assert.match(appCode, /calculateFlatInstallments\(/, 'Owner disbursement must preview one-time total interest installment schedule');
-  assert.match(appCode, /Total interest rate \(%\)/, 'Owner disbursement must label rate as Total interest rate (%) for installments');
-  assert.match(appCode, /finance_disburse_installments/, 'Owner loan disbursement must invoke finance_disburse_installments for installment loans');
+  assert.match(appCode, /calculateMonthlyRateInstallments\(/, 'Owner disbursement must preview monthly-rate installment schedule');
+  assert.match(appCode, /Monthly interest rate \(%\)/, 'Owner disbursement must label rate as Monthly interest rate (%)');
+  assert.match(appCode, /Every 15 days \(15th &amp; month end\)/, 'Owner disbursement must offer 15-day installment schedule');
+  assert.match(appCode, /finance_disburse_installments_v2/, 'Owner loan disbursement must invoke finance_disburse_installments_v2 for installment loans');
   assert.match(appCode, /getLoanPayments\(/, 'Loans detail must filter paid history per loan');
   assert.match(appCode, /getInstallmentReceipts\(/, 'Paid installment rows must resolve contributing receipts via installment allocations');
   assert.match(appCode, /Download receipt/, 'Loans and receipt modal must support downloading receipts');
@@ -71,6 +72,19 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
   // Preserved questions and receipt viewing
   assert.match(appCode, /<QuestionThreads/, 'Must preserve QuestionThreads under Profile');
   assert.match(appCode, /setReceipt/, 'Must support viewing official payment receipts');
+
+  // Velmurugan Capital brand updates & preserved infrastructure/compatibility
+  assert.match(appCode, /Velmurugan <b className="gold">Capital<\/b>/, 'Sidebar split logo must display Velmurugan Capital');
+  assert.ok(!appCode.includes('Velmurugan Finance'), 'App.tsx must not display Velmurugan Finance in UI copy');
+  assert.match(appCode, /VELMURUGAN CAPITAL/, 'Receipt modal must display VELMURUGAN CAPITAL');
+  assert.match(appCode, /velmurugan-capital-archive-/, 'DOCX archive download must use velmurugan-capital-archive filename');
+  assert.match(appCode, /PURGE-VELMURUGAN-FINANCE/, 'SQL purge confirmation phrase must remain compatible');
+  const docxCode = readFileSync(resolve(root, 'src/docxArchive.ts'), 'utf8');
+  assert.match(docxCode, /'VELMURUGAN CAPITAL'/, 'DOCX archive header must display VELMURUGAN CAPITAL');
+  assert.match(docxCode, /installment_flat_v2/, 'DOCX archive must format installment_flat_v2 terms');
+  assert.match(docxCode, /15-day/, 'DOCX archive must label semimonthly 15-day installment schedules');
+  const vaultCode = readFileSync(resolve(root, 'src/vault.ts'), 'utf8');
+  assert.match(vaultCode, /velmurugan-finance:v1:/, 'Vault AES-GCM AAD must preserve existing ciphertext/backup compatibility');
 });
 
 test('styles.css contains mobile bottom nav and borrower view styling', () => {

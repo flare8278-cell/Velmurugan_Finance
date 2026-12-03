@@ -222,7 +222,8 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
   const installmentLoansCount = loans.filter(
     l =>
       l.terms_code === 'installment_reducing_v1' ||
-      l.terms_code === 'installment_flat_v1'
+      l.terms_code === 'installment_flat_v1' ||
+      l.terms_code === 'installment_flat_v2'
   ).length;
 
   const clientMap = new Map(clients.map(c => [c.id, c]));
@@ -288,8 +289,13 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
       ],
       loans.map((l, idx) => {
         const c = clientMap.get(l.client_id);
+        const totalPct = Number((Number(l.monthly_rate || 0) * Number(l.installment_months || 0)).toFixed(4));
         const termsLabel =
-          l.terms_code === 'installment_flat_v1'
+          l.terms_code === 'installment_flat_v2'
+            ? l.installment_frequency === 'semimonthly'
+              ? `${l.installment_months || '—'}m · ${(l.installment_months || 0) * 2}x 15-day (${l.monthly_rate}%/mo = ${totalPct}% total)`
+              : `${l.installment_months || '—'}x Monthly Flat (${l.monthly_rate}%/mo = ${totalPct}% total)`
+            : l.terms_code === 'installment_flat_v1'
             ? `${l.installment_months || '—'}x Flat (${l.monthly_rate}% total)`
             : l.terms_code === 'installment_reducing_v1'
             ? `${l.installment_months || '—'}x Reducing (${l.monthly_rate}%/mo)`
@@ -355,7 +361,7 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
     )}
 
     ${xmlPara(`${installments.length > 0 ? '6' : '5'}. COMPLIANCE & TAMPER-EVIDENT RECORD CERTIFICATION`, {bold: true, size: 24, color: '0EA5E9', spaceBefore: 360, spaceAfter: 80})}
-    ${xmlPara('Every payment receipt recorded in this ledger carries an immutable, tamper-evident record. Payments follow interest-first clearance according to monthly_remaining_v1, installment_flat_v1, and frozen installment_reducing_v1 schedules. Database level Row-Level Security (RLS) ensures full tenant isolation and cryptographic verification.', {size: 19, color: 'A9B9CB', spaceAfter: 200})}
+    ${xmlPara('Every payment receipt recorded in this ledger carries an immutable, tamper-evident record. Payments follow interest-first clearance according to monthly_remaining_v1, installment_flat_v1, installment_flat_v2, and frozen installment_reducing_v1 schedules. Database level Row-Level Security (RLS) ensures full tenant isolation and cryptographic verification.', {size: 19, color: 'A9B9CB', spaceAfter: 200})}
 
     <w:sectPr>
       <w:pgSz w:w="12240" w:h="15840"/>

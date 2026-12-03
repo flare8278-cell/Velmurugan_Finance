@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {calculateInstallments, calculateFlatInstallments} from '../../src/installments.ts';
+import {
+  calculateInstallments,
+  calculateFlatInstallments,
+  calculateMonthlyRateInstallments
+} from '../../src/installments.ts';
+import {
+  followingHalfMonthEndYmd,
+  followingMonthEndYmd,
+  getExpectedInstallmentCount,
+  getInstallmentTotalRatePercent,
+  isInstallmentLoan,
+  isMonthlyRateFlatInstallmentLoan,
+  isSemimonthlyInstallmentLoan
+} from '../../src/borrowerLedger.ts';
 
 test('reducing-balance installment preview settles principal and rounds the final row', () => {
   const schedule = calculateInstallments(10_000_000, 1, 12);
@@ -46,4 +59,120 @@ test('one-time total interest installment schedule splits principal + total inte
 
   assert.throws(() => calculateFlatInstallments(1000, -1, 3), RangeError);
   assert.throws(() => calculateFlatInstallments(1000, 101, 3), RangeError);
+});
+
+test('monthly-rate installment calculator applies monthlyRate * months and supports monthly and 15-day splits', () => {
+  // 4% per month for 10 months = 40% total on 10,000 => 14,000 total
+  // Monthly: 10 installments of 1,400.00 (1,000 principal + 400 interest)
+  const monthly4x10 = calculateMonthlyRateInstallments(1_000_000, 4, 10, 'monthly');
+  assert.equal(monthly4x10.length, 10);
+  assert.equal(monthly4x10.reduce((s, r) => s + r.principal, 0), 1_000_000);
+  assert.equal(monthly4x10.reduce((s, r) => s + r.interest, 0), 400_000);
+  assert.equal(monthly4x10.reduce((s, r) => s + r.payment, 0), 1_400_000);
+  assert.ok(monthly4x10.every(r => r.principal === 100_000 && r.interest === 40_000 && r.payment === 140_000));
+  assert.equal(monthly4x10[9].remainingPrincipal, 0);
+
+  // Every 15 days: same 14,000 divided by 20 across 10 months = 700.00 twice per month
+  const semi4x10 = calculateMonthlyRateInstallments(1_000_000, 4, 10, 'semimonthly');
+  assert.equal(semi4x10.length, 20);
+  assert.equal(semi4x10.reduce((s, r) => s + r.principal, 0), 1_000_000);
+  assert.equal(semi4x10.reduce((s, r) => s + r.interest, 0), 400_000);
+  assert.equal(semi4x10.reduce((s, r) => s + r.payment, 0), 1_400_000);
+  assert.ok(semi4x10.every(r => r.principal === 50_000 && r.interest === 20_000 && r.payment === 70_000));
+  assert.equal(semi4x10[19].remainingPrincipal, 0);
+
+  // 5% per month for 10 months = 50% total; 5% for 12 months = 60% total
+  const monthly5x10 = calculateMonthlyRateInstallments(2_000_000, 5, 10, 'monthly');
+  assert.equal(monthly5x10.reduce((s, r) => s + r.interest, 0), 1_000_000);
+  assert.equal(monthly5x10.reduce((s, r) => s + r.payment, 0), 3_000_000);
+
+  const monthly5x12 = calculateMonthlyRateInstallments(2_000_000, 5, 12, 'monthly');
+  assert.equal(monthly5x12.reduce((s, r) => s + r.interest, 0), 1_200_000);
+  assert.equal(monthly5x12.reduce((s, r) => s + r.payment, 0), 3_200_000);
+
+  // 5% per month for 24 months = 120% total (> 100% total supported cleanly)
+  const semi5x24 = calculateMonthlyRateInstallments(1_000_000, 5, 24, 'semimonthly');
+  assert.equal(semi5x24.length, 48);
+  assert.equal(semi5x24.reduce((s, r) => s + r.principal, 0), 1_000_000);
+  assert.equal(semi5x24.reduce((s, r) => s + r.interest, 0), 1_200_000);
+  assert.equal(semi5x24.reduce((s, r) => s + r.payment, 0), 2_200_000);
+  assert.equal(semi5x24[47].remainingPrincipal, 0);
+
+  // Non-divisible 7 months x 2 = 14 installments at 3.5%/mo = 24.5% total
+  const semiNonDiv = calculateMonthlyRateInstallments(2_000_000, 3.5, 7, 'semimonthly');
+  assert.equal(semiNonDiv.length, 14);
+  assert.equal(semiNonDiv.reduce((s, r) => s + r.principal, 0), 2_000_000);
+  assert.equal(semiNonDiv.reduce((s, r) => s + r.interest, 0), 490_000);
+  assert.equal(semiNonDiv[13].remainingPrincipal, 0);
+
+  // Fractional half-up rounding parity (200.50 at 3.25%/mo x 7 mo = 22.75% => 4561 paise interest across 14 rows)
+  const semiFrac = calculateMonthlyRateInstallments(20_050, 3.25, 7, 'semimonthly');
+  assert.equal(semiFrac.length, 14);
+  assert.equal(semiFrac.reduce((s, r) => s + r.principal, 0), 20_050);
+  assert.equal(semiFrac.reduce((s, r) => s + r.interest, 0), 4561);
+  assert.equal(semiFrac.reduce((s, r) => s + r.payment, 0), 24_611);
+  assert.equal(semiFrac[13].remainingPrincipal, 0);
+
+  assert.throws(() => calculateMonthlyRateInstallments(1000, -1, 10, 'monthly'), RangeError);
+  assert.throws(() => calculateMonthlyRateInstallments(1000, 101, 10, 'monthly'), RangeError);
+});
+
+test('monthly and 15-day due dates always land on month-end or 15th/month-end (never 24th)', () => {
+  // Disbursed on 24th Nov 2026:
+  // Monthly -> Dec 31, Jan 31, Feb 28, Mar 31...
+  let monthlyDue = followingMonthEndYmd('2026-11-24');
+  assert.equal(monthlyDue, '2026-12-31');
+  monthlyDue = followingMonthEndYmd(monthlyDue);
+  assert.equal(monthlyDue, '2027-01-31');
+  monthlyDue = followingMonthEndYmd(monthlyDue);
+  assert.equal(monthlyDue, '2027-02-28');
+
+  // Every 15 days from 24th Nov 2026 -> Dec 15, Dec 31, Jan 15, Jan 31, Feb 15, Feb 28...
+  const semiDatesFrom24 = [];
+  let cursor = followingHalfMonthEndYmd('2026-11-24');
+  for (let i = 0; i < 6; i++) {
+    semiDatesFrom24.push(cursor);
+    cursor = followingHalfMonthEndYmd(cursor);
+  }
+  assert.deepEqual(semiDatesFrom24, [
+    '2026-12-15',
+    '2026-12-31',
+    '2027-01-15',
+    '2027-01-31',
+    '2027-02-15',
+    '2027-02-28'
+  ]);
+
+  // Disbursed on 3rd Dec 2026 (<= 15) -> Dec 31, Jan 15, Jan 31, Feb 15...
+  const semiDatesFrom3 = [];
+  cursor = followingHalfMonthEndYmd('2026-12-03');
+  for (let i = 0; i < 4; i++) {
+    semiDatesFrom3.push(cursor);
+    cursor = followingHalfMonthEndYmd(cursor);
+  }
+  assert.deepEqual(semiDatesFrom3, [
+    '2026-12-31',
+    '2027-01-15',
+    '2027-01-31',
+    '2027-02-15'
+  ]);
+
+  // Boundary days 15, 16, 30, and leap year Feb 15
+  assert.equal(followingHalfMonthEndYmd('2026-11-15'), '2026-11-30');
+  assert.equal(followingHalfMonthEndYmd('2026-11-16'), '2026-12-15');
+  assert.equal(followingHalfMonthEndYmd('2026-11-30'), '2026-12-15');
+  assert.equal(followingHalfMonthEndYmd('2028-02-15'), '2028-02-29');
+
+  // Metadata helpers for installment_flat_v2
+  const v2SemiLoan = {
+    terms_code: 'installment_flat_v2',
+    monthly_rate: 4,
+    installment_months: 10,
+    installment_frequency: 'semimonthly'
+  };
+  assert.equal(isInstallmentLoan(v2SemiLoan), true);
+  assert.equal(isMonthlyRateFlatInstallmentLoan(v2SemiLoan), true);
+  assert.equal(isSemimonthlyInstallmentLoan(v2SemiLoan), true);
+  assert.equal(getInstallmentTotalRatePercent(v2SemiLoan), 40);
+  assert.equal(getExpectedInstallmentCount(v2SemiLoan), 20);
 });
