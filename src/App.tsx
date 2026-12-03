@@ -52,6 +52,7 @@ import {
   sumMoney,
   summarizeBorrowerHome,
   summarizeClientLoanBoxes,
+  summarizeDailyCollections,
   toPaise
 } from './borrowerLedger';
 import {
@@ -175,6 +176,7 @@ export default function App() {
   const [loanDateDraft, setLoanDateDraft] = useState(() => businessDate());
   const [selectedLoanId, setSelectedLoanId] = useState<string | null>(null);
   const [loansFilter, setLoansFilter] = useState<'active' | 'closed'>('active');
+  const [collectionDate, setCollectionDate] = useState('');
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [driveUrl, setDriveUrl] = useState('');
   const [archiveDownloaded, setArchiveDownloaded] = useState(false);
@@ -201,6 +203,7 @@ export default function App() {
     setActiveClient(null);
     setSelectedLoanId(null);
     setLoansFilter('active');
+    setCollectionDate('');
     setReceipt(null);
     setPurgeInput('');
     setPurgeSafetyResult('');
@@ -868,6 +871,9 @@ export default function App() {
                 if (owner && p === 'loans') {
                   setChosenClient('');
                 }
+                if (owner && p === 'collections') {
+                  setCollectionDate('');
+                }
                 setSelectedLoanId(null);
                 setLoansFilter('active');
                 setReceipt(null);
@@ -1336,12 +1342,138 @@ export default function App() {
                       value={money(sumMoney(data.payments.map(p => p.interest_paid)))}
                     />
                   </div>
-                  <section className="panel">
-                    <div className="panel-head">
-                      <h2>Payments ledger</h2>
-                    </div>
-                    {transactionTable(data.payments)}
-                  </section>
+                  {(() => {
+                    const dailyCollections = summarizeDailyCollections(
+                      data.payments,
+                      data.loans,
+                      data.clients
+                    );
+                    const selectedDay = collectionDate
+                      ? dailyCollections.find(d => d.paidOn === collectionDate)
+                      : undefined;
+                    const visiblePayments = selectedDay
+                      ? selectedDay.payments
+                      : data.payments;
+
+                    return (
+                      <>
+                        <section className="panel">
+                          <div className="panel-head">
+                            <h2>
+                              Collections by date{' '}
+                              <small>{dailyCollections.length} day(s)</small>
+                            </h2>
+                            {selectedDay && (
+                              <button
+                                type="button"
+                                className="button secondary small"
+                                onClick={() => setCollectionDate('')}
+                              >
+                                Show all dates
+                              </button>
+                            )}
+                          </div>
+                          {dailyCollections.length > 0 ? (
+                            <div className="table-scroll">
+                              <table className="daily-collection-table">
+                                <thead>
+                                  <tr>
+                                    <th>Date</th>
+                                    <th>Receipts</th>
+                                    <th>Interest</th>
+                                    <th>Principal</th>
+                                    <th>Total collected</th>
+                                    <th></th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {dailyCollections.map(day => {
+                                    const activeDay = day.paidOn === collectionDate;
+                                    return (
+                                      <tr
+                                        key={day.paidOn || 'unknown'}
+                                        className={activeDay ? 'selected-date-row' : ''}
+                                        onClick={() =>
+                                          setCollectionDate(
+                                            activeDay ? '' : day.paidOn
+                                          )
+                                        }
+                                        style={{cursor: 'pointer'}}
+                                      >
+                                        <td>
+                                          <strong>{date(day.paidOn)}</strong>
+                                          <small>
+                                            {day.clientNames.length > 0
+                                              ? day.clientNames.join(', ')
+                                              : 'Recorded collections'}
+                                          </small>
+                                        </td>
+                                        <td>
+                                          <span className={'badge ' + (activeDay ? '' : 'warm')}>
+                                            {day.paymentCount}{' '}
+                                            {day.paymentCount === 1 ? 'receipt' : 'receipts'}
+                                          </span>
+                                        </td>
+                                        <td>{money(fromPaise(day.interestPaidPaise))}</td>
+                                        <td>{money(fromPaise(day.principalPaidPaise))}</td>
+                                        <td>
+                                          <strong>
+                                            {money(fromPaise(day.totalAmountPaise))}
+                                          </strong>
+                                        </td>
+                                        <td>
+                                          <button
+                                            type="button"
+                                            className={
+                                              'button small ' +
+                                              (activeDay ? 'primary' : 'secondary')
+                                            }
+                                            onClick={e => {
+                                              e.stopPropagation();
+                                              setCollectionDate(
+                                                activeDay ? '' : day.paidOn
+                                              );
+                                            }}
+                                          >
+                                            {activeDay ? 'Showing' : 'View'}
+                                          </button>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <p className="empty">No collections recorded yet.</p>
+                          )}
+                        </section>
+
+                        <section className="panel">
+                          <div className="panel-head">
+                            <h2>
+                              Payments ledger{' '}
+                              <small>
+                                {selectedDay
+                                  ? `${date(selectedDay.paidOn)} · ${selectedDay.paymentCount} ${selectedDay.paymentCount === 1 ? 'receipt' : 'receipts'} · ${money(fromPaise(selectedDay.totalAmountPaise))}`
+                                  : `${visiblePayments.length} receipts`}
+                              </small>
+                            </h2>
+                            {selectedDay && (
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => setCollectionDate('')}
+                              >
+                                Clear date filter
+                              </button>
+                            )}
+                          </div>
+                          {transactionTable(visiblePayments)}
+                        </section>
+                      </>
+                    );
+                  })()}
                 </>
               )}
               {page === 'questions' && owner && (

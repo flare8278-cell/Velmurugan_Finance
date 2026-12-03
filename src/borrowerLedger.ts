@@ -1236,3 +1236,75 @@ export function summarizeClientLoanBoxes(
 
   return summaries;
 }
+
+export type DailyCollectionSummary = {
+  paidOn: string;
+  paymentCount: number;
+  totalAmountPaise: number;
+  principalPaidPaise: number;
+  interestPaidPaise: number;
+  clientNames: string[];
+  payments: Payment[];
+};
+
+/**
+ * Groups payment receipts by collection date (`paid_on`, newest first)
+ * with exact integer-paise sums for total, principal, and interest collected on each date.
+ */
+export function summarizeDailyCollections(
+  payments: Payment[],
+  loans: Loan[] = [],
+  clients: Client[] = []
+): DailyCollectionSummary[] {
+  const clientById = new Map(clients.map(c => [c.id, c.name]));
+  const clientByLoanId = new Map(
+    loans.map(l => [l.id, clientById.get(l.client_id) || ''])
+  );
+
+  const byDate = new Map<
+    string,
+    {
+      totalAmountPaise: number;
+      principalPaidPaise: number;
+      interestPaidPaise: number;
+      clientSet: Set<string>;
+      payments: Payment[];
+    }
+  >();
+
+  for (const payment of payments) {
+    const dayKey = payment.paid_on || '';
+    let bucket = byDate.get(dayKey);
+    if (!bucket) {
+      bucket = {
+        totalAmountPaise: 0,
+        principalPaidPaise: 0,
+        interestPaidPaise: 0,
+        clientSet: new Set<string>(),
+        payments: []
+      };
+      byDate.set(dayKey, bucket);
+    }
+    bucket.totalAmountPaise += Math.max(0, toPaise(payment.amount));
+    bucket.principalPaidPaise += Math.max(0, toPaise(payment.principal_paid));
+    bucket.interestPaidPaise += Math.max(0, toPaise(payment.interest_paid));
+    const clientName = clientByLoanId.get(payment.loan_id);
+    if (clientName) bucket.clientSet.add(clientName);
+    bucket.payments.push(payment);
+  }
+
+  return Array.from(byDate.entries())
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([paidOn, bucket]) => ({
+      paidOn,
+      paymentCount: bucket.payments.length,
+      totalAmountPaise: bucket.totalAmountPaise,
+      principalPaidPaise: bucket.principalPaidPaise,
+      interestPaidPaise: bucket.interestPaidPaise,
+      clientNames: Array.from(bucket.clientSet).sort((a, b) => a.localeCompare(b)),
+      payments: [...bucket.payments].sort((a, b) => {
+        const createdCmp = (b.created_at || '').localeCompare(a.created_at || '');
+        return createdCmp !== 0 ? createdCmp : b.id.localeCompare(a.id);
+      })
+    }));
+}

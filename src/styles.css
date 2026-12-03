@@ -1631,6 +1631,30 @@ tr:hover td {
   color: var(--text-muted);
 }
 
+.daily-collection-table th:last-child,
+.daily-collection-table td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.daily-collection-table tbody tr {
+  transition: background 140ms ease;
+}
+
+.daily-collection-table tbody tr:hover td {
+  background: rgba(148, 179, 207, 0.045);
+}
+
+.selected-date-row td,
+.daily-collection-table .selected-date-row td:hover {
+  background: rgba(75, 163, 199, 0.1);
+  color: #f2f6fa;
+}
+
+.selected-date-row td:first-child {
+  box-shadow: inset 3px 0 0 #4ba3c7;
+}
+
 /* ==========================================================================
    Questions Layout
    ========================================================================== */
