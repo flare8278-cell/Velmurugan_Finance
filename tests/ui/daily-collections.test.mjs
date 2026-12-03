@@ -126,4 +126,9 @@ test('App.tsx renders Collections by date summary, inline day breakdown, and fil
   assert.match(appCode, /date-client-summary-chip/);
   assert.match(appCode, /Showing ▾/);
   assert.match(appCode, /Show all dates/);
+  assert.doesNotMatch(appCode, /var\(--navy\)/);
+  assert.doesNotMatch(appCode, /var\(--teal-dark\)/);
+  assert.doesNotMatch(appCode, /var\(--muted\)/);
+  assert.match(appCode, /setPaymentLoan\(e\.target\.value\);\s*setPaymentAmount\(''\)/);
+  assert.match(appCode, /p_date:\s*data\.business_date \|\| businessDate\(\)/);
 });

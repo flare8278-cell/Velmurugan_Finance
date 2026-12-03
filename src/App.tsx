@@ -118,6 +118,9 @@ const empty: Workspace = {
 const errorMessage = (e: unknown) =>
   e instanceof Error ? e.message : 'Unable to complete this operation.';
 
+const avatarInitial = (name?: string, fallback = '?') =>
+  (name?.trim()[0] || fallback).toUpperCase();
+
 export function CopyButton({text, label = 'Copy'}: {text: string; label?: string}) {
   const [copied, setCopied] = useState(false);
   const handleCopy = async (e: React.MouseEvent) => {
@@ -186,11 +189,22 @@ export default function App() {
   const requestId = useRef(crypto.randomUUID());
   const authEpoch = useRef(0);
   const profileRef = useRef<Profile | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const notify = (message: string) => {
     setToast(message);
-    setTimeout(() => setToast(''), 5000);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => {
+      toastTimer.current = null;
+      setToast('');
+    }, 5000);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
 
   const owner = profile?.role === 'owner';
 
@@ -401,7 +415,7 @@ export default function App() {
     setLoanAmountDraft('');
     setLoanRateDraft('');
     setLoanMonthsDraft('12');
-    setLoanDateDraft(businessDate());
+    setLoanDateDraft(data.business_date || businessDate());
     const initialPayment = resolveInitialPaymentSelection(data.loans, client, loan);
     setPaymentClient(initialPayment.clientId);
     setPaymentLoan(initialPayment.loanId);
@@ -472,6 +486,8 @@ export default function App() {
         });
         notify('Client and entire loan history permanently deleted.');
         setActiveClient(null);
+        setChosenClient('');
+        setChosenLoan('');
       } else if (modal === 'purge_ledger') {
         if (purgeInput.trim() !== 'PURGE-VELMURUGAN-FINANCE') {
           setFormError('Please type exact confirmation phrase: PURGE-VELMURUGAN-FINANCE');
@@ -486,6 +502,11 @@ export default function App() {
         );
         notify('Ledger permanently purged.');
         setPurgeInput('');
+        setChosenClient('');
+        setChosenLoan('');
+        setCollectionDate('');
+        setSelectedLoanId(null);
+        setThread('');
       } else if (modal === 'loan') {
         if (loanTermsMode === 'installment_flat_v2') {
           await rpc('finance_disburse_installments_v2', {
@@ -515,7 +536,7 @@ export default function App() {
           p_request: requestId.current,
           p_loan: f.get('loan'),
           p_amount: Number(f.get('amount')),
-          p_date: businessDate(),
+          p_date: data.business_date || businessDate(),
           p_method: f.get('method'),
           p_reference: f.get('reference') || ''
         });
@@ -776,12 +797,14 @@ export default function App() {
   const interestPortion = fromPaise(interestPortionPaise);
   const capitalPortion = fromPaise(capitalPortionPaise);
   const selectedPaymentMax = selectedPaymentLoan
-    ? selectedPaymentIsInstallment
-      ? Number(
-          selectedPaymentLoan.balance.max_payment ??
-            fromPaise(selectedInstallmentPreview?.maxPaymentPaise || 0)
+    ? fromPaise(
+        toPaise(
+          selectedPaymentIsInstallment
+            ? selectedPaymentLoan.balance.max_payment ??
+                fromPaise(selectedInstallmentPreview?.maxPaymentPaise || 0)
+            : selectedPaymentLoan.balance.total || 0
         )
-      : fromPaise(toPaise(selectedPaymentLoan.balance.total || 0))
+      )
     : 0;
 
   function transactionTable(payments: Payment[]) {
@@ -851,7 +874,7 @@ export default function App() {
         </a>
         <div className="business-switch">
           <span className="avatar gold-avatar">
-            {owner ? 'VC' : data.clients[0]?.name[0] || 'C'}
+            {owner ? 'VC' : avatarInitial(data.clients[0]?.name, 'C')}
           </span>
           <div className="business-switch-text">
             <strong>Velmurugan Capital</strong>
@@ -895,7 +918,7 @@ export default function App() {
           </div>
           <div className="sidebar-user">
             <span className="avatar gold-avatar">
-              {owner ? 'VC' : data.clients[0]?.name[0] || 'C'}
+              {owner ? 'VC' : avatarInitial(data.clients[0]?.name, 'C')}
             </span>
             <div>
               <strong>{owner ? 'Financer' : data.clients[0]?.name || 'Client'}</strong>
@@ -927,7 +950,7 @@ export default function App() {
             Workspace <span>/ {!owner && page === 'overview' ? 'Home' : labels[page]}</span>
           </div>
           <div className="topbar-actions">
-            <span className="date-label">{date(businessDate())}</span>
+            <span className="date-label">{date(data.business_date || businessDate())}</span>
             <button
               type="button"
               className="text-button"
@@ -1022,13 +1045,19 @@ export default function App() {
                         value={money(totals.capital)}
                         hint="After principal repayments · Click to view loans"
                         feature
-                        onClick={() => setPage('loans')}
+                        onClick={() => {
+                          setChosenClient('');
+                          setPage('loans');
+                        }}
                       />
                       <Stat
                         label="Unpaid interest"
                         value={money(totals.interest)}
                         hint="Posted charges less payments · Click for collections"
-                        onClick={() => setPage('collections')}
+                        onClick={() => {
+                          setCollectionDate('');
+                          setPage('collections');
+                        }}
                       />
                       <Stat
                         label="Next interest estimate"
@@ -1160,7 +1189,7 @@ export default function App() {
                                   style={{cursor: 'pointer'}}
                                   onClick={() => openDetail(c)}
                                 >
-                                  <span className="avatar">{c.name[0]}</span>
+                                  <span className="avatar">{avatarInitial(c.name)}</span>
                                   <div>
                                     <strong>{c.name}</strong>
                                     <small>{c.address || 'Address not provided'}</small>
@@ -1520,7 +1549,7 @@ export default function App() {
                                                               .slice(0, 6)
                                                               .toUpperCase()} (${
                                                               isInstallmentLoan(loanRecord)
-                                                                ? `${getExpectedInstallmentCount(loanRecord)}x EMI`
+                                                                ? `${getExpectedInstallmentCount(loanRecord)}x ${isSemimonthlyInstallmentLoan(loanRecord) ? '15-day EMI' : 'EMI'}`
                                                                 : 'Monthly'
                                                             })`
                                                           : '';
@@ -1921,7 +1950,7 @@ export default function App() {
             <div className="client-detail-panel">
               <div className="client-detail-header">
                 <div className="client-detail-identity">
-                  <span className="avatar gold-avatar">{detailClient.name[0]}</span>
+                  <span className="avatar gold-avatar">{avatarInitial(detailClient.name)}</span>
                   <div>
                     <div style={{display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'}}>
                       <h3>{detailClient.name}</h3>
@@ -2011,7 +2040,7 @@ export default function App() {
                         <small>Principal Balance</small>
                         <strong
                           style={{
-                            color: principalBalance > 0 ? 'var(--teal-dark)' : 'inherit'
+                            color: principalBalance > 0 ? 'var(--teal-text)' : 'inherit'
                           }}
                         >
                           {money(principalBalance)}
@@ -2439,7 +2468,7 @@ export default function App() {
                           </div>
                         )}
                         <dl style={{margin: '14px 0', fontSize: 13, lineHeight: 1.8}}>
-                          <dt style={{color: 'var(--muted)', fontWeight: 600}}>
+                          <dt style={{color: 'var(--text-muted)', fontWeight: 600}}>
                             Records to be erased:
                           </dt>
                           <dd>• {clientLoans.length} loan account(s)</dd>
@@ -2481,7 +2510,7 @@ export default function App() {
                     </p>
                   </div>
                   <dl style={{margin: '14px 0', fontSize: 13, lineHeight: 1.8}}>
-                    <dt style={{color: 'var(--muted)', fontWeight: 600}}>
+                    <dt style={{color: 'var(--text-muted)', fontWeight: 600}}>
                       Scope of ledger purge:
                     </dt>
                     <dd>• All client accounts and contact profiles</dd>
@@ -2641,7 +2670,7 @@ export default function App() {
                       type="date"
                       value={loanDateDraft}
                       onChange={e => setLoanDateDraft(e.target.value)}
-                      max={businessDate()}
+                      max={data.business_date || businessDate()}
                       required
                     />
                     {loanTermsMode === 'installment_flat_v2' && (
@@ -2834,7 +2863,10 @@ export default function App() {
                       id="payment-modal-loan-select"
                       name="loan"
                       value={effectivePaymentLoan}
-                      onChange={e => setPaymentLoan(e.target.value)}
+                      onChange={e => {
+                        setPaymentLoan(e.target.value);
+                        setPaymentAmount('');
+                      }}
                       required
                     >
                       <option value="">
@@ -3012,7 +3044,7 @@ export default function App() {
                             </div>
                             <div className="repayment-row highlight">
                               <span>New Remaining Principal:</span>
-                              <strong style={{color: 'var(--navy)'}}>
+                              <strong style={{color: '#f0f6fc'}}>
                                 {money(
                                   fromPaise(
                                     Math.max(
@@ -3369,7 +3401,7 @@ function ClientTable({
                     style={{cursor: onDetail ? 'pointer' : 'default'}}
                     onClick={() => onDetail && onDetail(c)}
                   >
-                    <span className="avatar">{c.name[0]}</span>
+                    <span className="avatar">{avatarInitial(c.name)}</span>
                     <div>
                       <strong>{c.name}</strong>
                       <small>{c.customer_code}</small>
@@ -3629,7 +3661,7 @@ function OwnerLoansWorkspace({
             >
               <div className="client-loan-box-head">
                 <div className="client-loan-box-identity">
-                  <span className="avatar">{box.client.name[0]}</span>
+                  <span className="avatar">{avatarInitial(box.client.name)}</span>
                   <div>
                     <strong>{box.client.name}</strong>
                     <small>{box.client.customer_code}</small>
@@ -5276,7 +5308,7 @@ function BorrowerProfileView({
         <div className="borrower-profile-header">
           <div className="borrower-profile-identity">
             <span className="avatar gold-avatar">
-              {borrower?.name[0] || 'C'}
+              {avatarInitial(borrower?.name, 'C')}
             </span>
             <div>
               <h3>{borrower?.name || 'Borrower'}</h3>

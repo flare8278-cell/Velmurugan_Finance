@@ -1695,7 +1695,7 @@ tr:hover td {
 
 .date-client-summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 10px;
 }
 
@@ -2595,6 +2595,8 @@ table, .stat strong, .amount, .money, .pill, .allocation strong, .loan-facts str
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
@@ -2608,6 +2610,7 @@ table, .stat strong, .amount, .money, .pill, .allocation strong, .loan-facts str
 
 .repayment-quick-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -3293,5 +3296,16 @@ table, .stat strong, .amount, .money, .pill, .allocation strong, .loan-facts str
   }
   .receipt-row-actions {
     justify-content: flex-start;
+  }
+  .client-loan-toolbar .search,
+  .client-loan-toolbar select,
+  .loans-drilldown-bar select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .date-breakdown-card {
+    max-width: calc(100vw - 44px);
+    padding: 14px;
   }
 }
