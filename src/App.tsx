@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import type {FormEvent, ReactNode} from 'react';
 import {Login, VerifyEmail, ErrorText} from './Auth';
 import {AdministratorPanel} from './AdministratorPanel';
@@ -1349,7 +1349,9 @@ export default function App() {
                       data.clients
                     );
                     const selectedDay = collectionDate
-                      ? dailyCollections.find(d => d.paidOn === collectionDate)
+                      ? dailyCollections.find(
+                          d => (d.paidOn || '__unknown__') === collectionDate
+                        )
                       : undefined;
                     const visiblePayments = selectedDay
                       ? selectedDay.payments
@@ -1383,62 +1385,183 @@ export default function App() {
                                     <th>Interest</th>
                                     <th>Principal</th>
                                     <th>Total collected</th>
-                                    <th></th>
+                                    <th>Details</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {dailyCollections.map(day => {
-                                    const activeDay = day.paidOn === collectionDate;
+                                    const dayKey = day.paidOn || '__unknown__';
+                                    const activeDay =
+                                      collectionDate !== '' && collectionDate === dayKey;
+                                    const dayLabel = day.paidOn
+                                      ? date(day.paidOn)
+                                      : 'Date unavailable';
                                     return (
-                                      <tr
-                                        key={day.paidOn || 'unknown'}
-                                        className={activeDay ? 'selected-date-row' : ''}
-                                        onClick={() =>
-                                          setCollectionDate(
-                                            activeDay ? '' : day.paidOn
-                                          )
-                                        }
-                                        style={{cursor: 'pointer'}}
-                                      >
-                                        <td>
-                                          <strong>{date(day.paidOn)}</strong>
-                                          <small>
-                                            {day.clientNames.length > 0
-                                              ? day.clientNames.join(', ')
-                                              : 'Recorded collections'}
-                                          </small>
-                                        </td>
-                                        <td>
-                                          <span className={'badge ' + (activeDay ? '' : 'warm')}>
-                                            {day.paymentCount}{' '}
-                                            {day.paymentCount === 1 ? 'receipt' : 'receipts'}
-                                          </span>
-                                        </td>
-                                        <td>{money(fromPaise(day.interestPaidPaise))}</td>
-                                        <td>{money(fromPaise(day.principalPaidPaise))}</td>
-                                        <td>
-                                          <strong>
-                                            {money(fromPaise(day.totalAmountPaise))}
-                                          </strong>
-                                        </td>
-                                        <td>
-                                          <button
-                                            type="button"
-                                            className={
-                                              'button small ' +
-                                              (activeDay ? 'primary' : 'secondary')
-                                            }
-                                            onClick={e => {
-                                              e.stopPropagation();
-                                              setCollectionDate(
-                                                activeDay ? '' : day.paidOn
-                                              );
-                                            }}
-                                          >
-                                            {activeDay ? 'Showing' : 'View'}
-                                          </button>
-                                        </td>
-                                      </tr>
+                                      <Fragment key={dayKey}>
+                                        <tr
+                                          className={activeDay ? 'selected-date-row' : ''}
+                                          onClick={() =>
+                                            setCollectionDate(activeDay ? '' : dayKey)
+                                          }
+                                          style={{cursor: 'pointer'}}
+                                        >
+                                          <td>
+                                            <strong>{dayLabel}</strong>
+                                            <small>
+                                              {day.clientNames.length > 0
+                                                ? day.clientNames.join(', ')
+                                                : 'Recorded collections'}
+                                            </small>
+                                          </td>
+                                          <td>
+                                            <span className={'badge ' + (activeDay ? '' : 'warm')}>
+                                              {day.paymentCount}{' '}
+                                              {day.paymentCount === 1 ? 'receipt' : 'receipts'}
+                                            </span>
+                                          </td>
+                                          <td>{money(fromPaise(day.interestPaidPaise))}</td>
+                                          <td>{money(fromPaise(day.principalPaidPaise))}</td>
+                                          <td>
+                                            <strong>
+                                              {money(fromPaise(day.totalAmountPaise))}
+                                            </strong>
+                                          </td>
+                                          <td>
+                                            <button
+                                              type="button"
+                                              aria-expanded={activeDay}
+                                              className={
+                                                'button small ' +
+                                                (activeDay ? 'primary' : 'secondary')
+                                              }
+                                              onClick={e => {
+                                                e.stopPropagation();
+                                                setCollectionDate(activeDay ? '' : dayKey);
+                                              }}
+                                            >
+                                              {activeDay ? 'Showing ▾' : 'View ▸'}
+                                            </button>
+                                          </td>
+                                        </tr>
+                                        {activeDay && (
+                                          <tr className="date-breakdown-row">
+                                            <td colSpan={6}>
+                                              <div className="date-breakdown-card">
+                                                <div className="date-breakdown-head">
+                                                  <div>
+                                                    <strong>{dayLabel} breakdown</strong>
+                                                    <span className="muted">
+                                                      {day.paymentCount}{' '}
+                                                      {day.paymentCount === 1
+                                                        ? 'receipt'
+                                                        : 'receipts'}{' '}
+                                                      · {money(fromPaise(day.totalAmountPaise))}
+                                                    </span>
+                                                  </div>
+                                                  <button
+                                                    type="button"
+                                                    className="button secondary small"
+                                                    onClick={() => setCollectionDate('')}
+                                                  >
+                                                    Hide
+                                                  </button>
+                                                </div>
+
+                                                {day.clientBreakdowns.length > 0 && (
+                                                  <div className="date-client-summary-grid">
+                                                    {day.clientBreakdowns.map(cb => (
+                                                      <div
+                                                        key={cb.clientId || cb.clientName}
+                                                        className="date-client-summary-chip"
+                                                      >
+                                                        <div className="date-client-summary-top">
+                                                          <strong>{cb.clientName}</strong>
+                                                          <span className="badge">
+                                                            {cb.paymentCount}{' '}
+                                                            {cb.paymentCount === 1
+                                                              ? 'receipt'
+                                                              : 'receipts'}
+                                                          </span>
+                                                        </div>
+                                                        <div className="date-client-summary-amount">
+                                                          {money(fromPaise(cb.totalAmountPaise))}
+                                                        </div>
+                                                        <div className="date-client-summary-meta">
+                                                          Interest{' '}
+                                                          {money(fromPaise(cb.interestPaidPaise))} ·
+                                                          Principal{' '}
+                                                          {money(fromPaise(cb.principalPaidPaise))}
+                                                        </div>
+                                                      </div>
+                                                    ))}
+                                                  </div>
+                                                )}
+
+                                                <div className="date-breakdown-table-wrap">
+                                                  <table className="date-breakdown-table">
+                                                    <thead>
+                                                      <tr>
+                                                        <th>Receipt</th>
+                                                        <th>Client</th>
+                                                        <th>Interest</th>
+                                                        <th>Principal</th>
+                                                        <th>Amount</th>
+                                                        <th></th>
+                                                      </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                      {day.payments.map(p => {
+                                                        const loanRecord = loan(p.loan_id);
+                                                        const clientName =
+                                                          client(loanRecord?.client_id || '')
+                                                            ?.name || 'Recorded client';
+                                                        const loanTag = loanRecord
+                                                          ? `Loan ${loanRecord.id
+                                                              .slice(0, 6)
+                                                              .toUpperCase()} (${
+                                                              isInstallmentLoan(loanRecord)
+                                                                ? `${getExpectedInstallmentCount(loanRecord)}x EMI`
+                                                                : 'Monthly'
+                                                            })`
+                                                          : '';
+                                                        return (
+                                                          <tr key={p.id}>
+                                                            <td>
+                                                              <strong>
+                                                                {p.id.slice(0, 8).toUpperCase()}
+                                                              </strong>
+                                                              <small>
+                                                                {[loanTag, p.method]
+                                                                  .filter(Boolean)
+                                                                  .join(' · ')}
+                                                              </small>
+                                                            </td>
+                                                            <td>{clientName}</td>
+                                                            <td>{money(p.interest_paid)}</td>
+                                                            <td>{money(p.principal_paid)}</td>
+                                                            <td>
+                                                              <strong>{money(p.amount)}</strong>
+                                                            </td>
+                                                            <td>
+                                                              <button
+                                                                type="button"
+                                                                className="text-button"
+                                                                onClick={() => setReceipt(p)}
+                                                              >
+                                                                <ReceiptIcon size={13} /> Receipt
+                                                              </button>
+                                                            </td>
+                                                          </tr>
+                                                        );
+                                                      })}
+                                                    </tbody>
+                                                  </table>
+                                                </div>
+                                              </div>
+                                            </td>
+                                          </tr>
+                                        )}
+                                      </Fragment>
                                     );
                                   })}
                                 </tbody>
@@ -1455,7 +1578,7 @@ export default function App() {
                               Payments ledger{' '}
                               <small>
                                 {selectedDay
-                                  ? `${date(selectedDay.paidOn)} · ${selectedDay.paymentCount} ${selectedDay.paymentCount === 1 ? 'receipt' : 'receipts'} · ${money(fromPaise(selectedDay.totalAmountPaise))}`
+                                  ? `Filtered to ${selectedDay.paidOn ? date(selectedDay.paidOn) : 'selected date'} · ${selectedDay.paymentCount} ${selectedDay.paymentCount === 1 ? 'receipt' : 'receipts'} · ${money(fromPaise(selectedDay.totalAmountPaise))}`
                                   : `${visiblePayments.length} receipts`}
                               </small>
                             </h2>

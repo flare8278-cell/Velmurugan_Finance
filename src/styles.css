@@ -1655,6 +1655,106 @@ tr:hover td {
   box-shadow: inset 3px 0 0 #4ba3c7;
 }
 
+.date-breakdown-row td,
+.daily-collection-table .date-breakdown-row:hover td {
+  padding: 6px 18px 18px;
+  background: rgba(12, 20, 29, 0.45);
+  box-shadow: inset 3px 0 0 #4ba3c7;
+  border-bottom: 1px solid rgba(148, 179, 207, 0.14);
+  white-space: normal;
+}
+
+.date-breakdown-card {
+  background: #0f1926;
+  border: 1px solid rgba(75, 163, 199, 0.24);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.date-breakdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.date-breakdown-head strong {
+  color: #f2f6fa;
+  font-size: 14px;
+}
+
+.date-breakdown-head .muted {
+  margin-left: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.date-client-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.date-client-summary-chip {
+  background: #142131;
+  border: 1px solid rgba(148, 179, 207, 0.14);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.date-client-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.date-client-summary-top strong {
+  color: #ebf1f7;
+  font-size: 13px;
+}
+
+.date-client-summary-amount {
+  font-size: 16px;
+  font-weight: 700;
+  color: #8ad0ea;
+}
+
+.date-client-summary-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.date-breakdown-table-wrap {
+  overflow-x: auto;
+  border: 1px solid rgba(148, 179, 207, 0.1);
+  border-radius: 10px;
+  background: #111c2a;
+}
+
+.date-breakdown-table thead {
+  background: #152233;
+}
+
+.date-breakdown-table th,
+.date-breakdown-table td {
+  padding: 11px 14px;
+  font-size: 12.5px;
+}
+
+.date-breakdown-table th:last-child,
+.date-breakdown-table td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
 /* ==========================================================================
    Questions Layout
    ========================================================================== */

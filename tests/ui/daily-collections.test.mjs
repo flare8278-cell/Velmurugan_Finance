@@ -102,18 +102,28 @@ test('summarizeDailyCollections groups receipts by paid_on descending with exact
   assert.equal(days[0].interestPaidPaise, 1350008);
   assert.equal(days[0].principalPaidPaise, 2700022);
   assert.deepEqual(days[0].clientNames, ['MOHAMED IMRAN A', 'Vetri']);
+  assert.equal(days[0].clientBreakdowns.length, 2);
+  assert.equal(days[0].clientBreakdowns[0].clientName, 'Vetri');
+  assert.equal(days[0].clientBreakdowns[0].paymentCount, 1);
+  assert.equal(days[0].clientBreakdowns[0].totalAmountPaise, 3600010);
+  assert.equal(days[0].clientBreakdowns[1].clientName, 'MOHAMED IMRAN A');
+  assert.equal(days[0].clientBreakdowns[1].totalAmountPaise, 450020);
   assert.equal(days[0].payments[0].id, 'p-2');
   assert.equal(days[0].payments[1].id, 'p-1');
 
   assert.equal(days[1].paidOn, '2026-11-26');
   assert.equal(days[1].paymentCount, 1);
   assert.equal(days[1].totalAmountPaise, 450000);
+  assert.equal(days[1].clientBreakdowns[0].clientName, 'Vetri');
 });
 
-test('App.tsx renders Collections by date summary and filters Payments ledger per date', () => {
+test('App.tsx renders Collections by date summary, inline day breakdown, and filters Payments ledger per date', () => {
   const appCode = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
   assert.match(appCode, /summarizeDailyCollections\(/);
   assert.match(appCode, /Collections by date/);
   assert.match(appCode, /selected-date-row/);
+  assert.match(appCode, /date-breakdown-row/);
+  assert.match(appCode, /date-client-summary-chip/);
+  assert.match(appCode, /Showing ▾/);
   assert.match(appCode, /Show all dates/);
 });
