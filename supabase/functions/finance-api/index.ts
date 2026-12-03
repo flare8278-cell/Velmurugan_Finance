@@ -15,9 +15,18 @@ const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshT
 const allowed=new Set((Deno.env.get('ALLOWED_ORIGINS')||'https://velmurugan-finance.flare8278.workers.dev,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173').split(','));
 const hex=(bytes:ArrayBuffer)=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 const hash=async(value:string)=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
+const isUuid=(value:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 class ApiError extends Error{constructor(message:string,public status=400){super(message)}}
 function text(value:unknown,max=200){if(typeof value!=='string'||value.length>max)throw new ApiError('Invalid text input');return value.trim()}
 function password(value:unknown){if(typeof value!=='string'||value.length<12||value.length>128)throw new ApiError('Use a password of 12–128 characters');return value}
+function clientIp(req:Request){
+ const cfIp=req.headers.get('cf-connecting-ip')?.trim();
+ if(cfIp)return cfIp;
+ const realIp=req.headers.get('x-real-ip')?.trim();
+ if(realIp)return realIp;
+ const forwarded=req.headers.get('x-forwarded-for')?.split(',').map(s=>s.trim()).filter(Boolean)||[];
+ return forwarded.length?forwarded[forwarded.length-1]:'unknown';
+}
 async function rpc(name:string,args:Record<string,unknown>){const {data,error}=await admin.rpc(name,args);if(error)throw new ApiError(error.message);return data}
 async function limit(key:string,count=10,seconds=600){const k=await hash(serviceKey+':'+key);if(!await rpc('finance_service_rate_limit',{p_key:k,p_limit:count,p_window_seconds:seconds}))throw new ApiError('Too many attempts. Try again later.',429)}
 async function identity(req:Request){
@@ -26,7 +35,7 @@ async function identity(req:Request){
  const {data,error}=await admin.auth.getUser(token);
  if(error||!data.user)throw new ApiError('Session expired. Sign in again.',401);
  let claims;try{claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))}catch{throw new ApiError('Invalid session',401)}
- const session=claims.session_id;if(typeof session!=='string')throw new ApiError('Invalid session',401);
+ const session=claims.session_id;if(typeof session!=='string'||!isUuid(session))throw new ApiError('Invalid session',401);
  const ctx=await rpc('finance_service_context',{p_user:data.user.id,p_session:session});
  if(!ctx?.active||!ctx.session_live||(ctx.role==='client'&&!ctx.client_active))throw new ApiError('Account disabled or not linked',403);
  return {token,user:data.user,session,ctx};
@@ -36,7 +45,7 @@ function sessionResult(session:any){return {session:{access_token:session.access
 
 Deno.serve(async req=>{
  const origin=req.headers.get('origin');
- const headers:Record<string,string>={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, GET, OPTIONS'};
+ const headers:Record<string,string>={'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, GET, OPTIONS'};
  if(origin&&allowed.has(origin))headers['Access-Control-Allow-Origin']=origin;
  const respond=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
  if(origin&&!allowed.has(origin))return respond({error:'Origin not allowed'},403);
@@ -47,8 +56,7 @@ Deno.serve(async req=>{
   if(Number(req.headers.get('content-length')||0)>250000)throw new ApiError('Request too large',413);
   const raw=await req.text();if(raw.length>250000)throw new ApiError('Request too large',413);
   const body=JSON.parse(raw);const action=text(body.action,50);
-  // Gateway-controlled client address. Hash with a server-only secret before persistence.
-  const ip=req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';
+  const ip=clientIp(req);
   await limit('ip:'+ip,60,600);
   if(action==='bootstrap'){
    const token=text(body.token,200),pw=password(body.password);
@@ -107,7 +115,10 @@ Deno.serve(async req=>{
   }
   if(action==='verify-code'){
    const i=await identity(req);if(i.ctx.role!=='owner')throw new ApiError('Owner account required',403);
-   const id=text(body.challenge_id,50),code=text(body.code,6);if(!/^\d{6}$/.test(code))throw new ApiError('Enter the six-digit code');
+   await limit('verify-code:'+i.user.id,15,900);
+   const id=text(body.challenge_id,50),code=text(body.code,6);
+   if(!isUuid(id))throw new ApiError('Invalid verification challenge',400);
+   if(!/^\d{6}$/.test(code))throw new ApiError('Enter the six-digit code');
    const verify=body.trusted_device===true?'finance_service_verify_trusted_code':'finance_service_verify_code';
    const ok=await rpc(verify,{p_user:i.user.id,p_session:i.session,p_id:id,p_hash:await hash(serviceKey+':'+id+':'+code)});
    if(!ok)throw new ApiError('Code is incorrect, expired or already used',401);
@@ -115,6 +126,7 @@ Deno.serve(async req=>{
   }
   if(action==='create-owner'){
    const i=await verifiedOwner(req);
+   if(!i.ctx.is_primary)throw new ApiError('Only the primary administrator can create financer accounts.',403);
    const email=text(body.email,254).toLowerCase(),pw=password(body.password);
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new ApiError('Enter a valid administrator email');
    await limit('create-owner:'+i.user.id,5,3600);
@@ -125,10 +137,12 @@ Deno.serve(async req=>{
     await admin.auth.admin.deleteUser(data.user.id);
     throw new ApiError('Could not activate the administrator account.',502);
    }
+   await rpc('finance_service_audit_owner_created',{p_actor:i.user.id,p_new_owner:data.user.id,p_email:email});
    return respond({ok:true});
   }
   if(action==='provision-client'){
    const i=await verifiedOwner(req);const clientId=text(body.client_id,50),pw=password(body.password);
+   if(!isUuid(clientId))throw new ApiError('Invalid client ID',400);
    const {data:record,error:readError}=await admin.from('finance_clients').select('id,customer_code,auth_user_id,active').eq('id',clientId).single();
    if(readError||!record||!record.active||record.auth_user_id)throw new ApiError('Choose an active client without a login');
    const email='client.'+crypto.randomUUID()+'@clients.velmurugan.invalid';
@@ -140,6 +154,7 @@ Deno.serve(async req=>{
   }
   if(action==='reset-client-password'){
    const i=await verifiedOwner(req);const id=text(body.client_id,50),pw=password(body.password);
+   if(!isUuid(id))throw new ApiError('Invalid client ID',400);
    const {data:record,error}=await admin.from('finance_clients').select('auth_user_id').eq('id',id).single();
    if(error||!record?.auth_user_id)throw new ApiError('Client login not found');
    // Disable access and stage ciphertext before updating Auth. A partial failure stays

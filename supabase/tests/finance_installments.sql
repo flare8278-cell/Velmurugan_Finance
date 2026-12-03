@@ -2,7 +2,7 @@
 begin;
 
 insert into auth.users(id, email) values
-  ('00000000-0000-0000-0000-000000000301', 'inst-owner@example.invalid'),
+  ('00000000-0000-0000-0000-000000000301', 'imran5426117@gmail.com'),
   ('00000000-0000-0000-0000-000000000302', 'inst-c1@example.invalid'),
   ('00000000-0000-0000-0000-000000000303', 'inst-c2@example.invalid');
 

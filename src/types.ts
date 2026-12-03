@@ -19,6 +19,7 @@ export type Profile = {
   session_live: boolean;
   client_id: string | null;
   client_active: boolean | null;
+  is_primary?: boolean;
 };
 
 export type Client = {

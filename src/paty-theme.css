@@ -1,27 +1,27 @@
-/* Paty palette adapted to the finance workspace. */
+/* Calm slate-and-ocean palette harmonized for comfortable long sessions. */
 html:root {
   color-scheme: dark;
-  --bg: #040910;
-  --surface: #0a1420;
-  --topbar: #0a1420;
-  --navy: #0a1420;
-  --navy-deep: #040910;
-  --navy-surface: #102238;
-  --navy-border: #23405a;
-  --line: #20384b;
-  --line-light: #142539;
-  --text: #f0f6fc;
-  --text-muted: #94a3b8;
-  --teal: #56b9ef;
-  --teal-hover: #38bdf8;
-  --teal-dark: #0b2335;
-  --teal-light: #122e43;
-  --teal-soft: #102238;
-  --teal-text: #9dd9ff;
-  --gold-light: #372d1e;
-  --gold-warm: #251d13;
-  --gold-text: #f4cb88;
-  --danger: #fda4af;
+  --bg: #0c141d;
+  --surface: #121d2b;
+  --topbar: #101a26;
+  --navy: #121d2b;
+  --navy-deep: #0c141d;
+  --navy-surface: #172536;
+  --navy-border: rgba(148, 179, 207, 0.14);
+  --line: rgba(148, 179, 207, 0.14);
+  --line-light: rgba(148, 179, 207, 0.08);
+  --text: #ebf1f7;
+  --text-muted: #a6b7c9;
+  --teal: #4ba3c7;
+  --teal-hover: #64b5d6;
+  --teal-dark: #102434;
+  --teal-light: rgba(75, 163, 199, 0.12);
+  --teal-soft: #172536;
+  --teal-text: #95c9df;
+  --gold-light: #2c2519;
+  --gold-warm: #201a12;
+  --gold-text: #e0c389;
+  --danger: #e8939c;
 }
 .login-side, .login-card, .segments .active, .button.secondary,
 .dialog, table, .stat, .panel {
@@ -35,28 +35,28 @@ html:root {
   border-color: var(--line);
 }
 .button.primary, .button.primary:hover {
-  background: var(--teal);
-  color: var(--bg);
+  background: #3d92b6;
+  color: #ffffff;
 }
 .button.secondary:hover, tbody tr:hover {
   background: var(--teal-soft);
-  color: var(--teal-text);
+  color: var(--text);
 }
 .text-button, .text-button:hover, .stat.feature strong {
   color: var(--teal-text);
 }
 .stat strong { color: var(--text); }
-.login-story, .interactive-globe-container { background-color: var(--bg); }
-.login-story-hero em { color: var(--teal-text); }
+.login-story, .interactive-globe-container { background-color: #03080e; }
+.login-story-hero em { color: var(--gold-text); }
 .login-card label, .login-card .fine, .login-card .muted { font-size: 14px; }
-:focus-visible { outline: 2px solid #38bdf8; outline-offset: 3px; }
-/* Keep secondary text readable against the dark dashboard surfaces. */
-html:root { --text-muted: #b4c5d8; }
-.topbar { background: #0a1420; color: var(--text); }
+:focus-visible { outline: 2px solid #64b5d6; outline-offset: 2px; }
+/* Keep secondary text gentle and readable against calm slate surfaces. */
+html:root { --text-muted: #a6b7c9; }
+.topbar { background: rgba(16, 26, 38, 0.88); color: var(--text); }
 .welcome-banner h2 em, .welcome-banner > span, .sidebar-note strong {
-  color: #f4cb88;
+  color: #e0c389;
 }
 .stat p, .stat small, .steps p, .sync-line, .sync-line small {
   color: var(--text-muted);
 }
-.stat-arrow { color: #9dd9ff; }
+.stat-arrow { color: #95c9df; }

@@ -88,9 +88,9 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
               <input
                 name="identifier"
                 type={kind === 'owner' ? 'email' : 'text'}
-                autoComplete="username"
-                defaultValue={kind === 'owner' ? 'imran5426117@gmail.com' : ''}
-                placeholder={kind === 'client' ? 'e.g. 26VMC001' : ''}
+                autoComplete={kind === 'owner' ? 'email' : 'username'}
+                defaultValue=""
+                placeholder={kind === 'owner' ? 'Enter administrator email' : 'e.g. 26VMC001'}
                 required
                 maxLength={200}
                 key={kind}

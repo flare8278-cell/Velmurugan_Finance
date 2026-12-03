@@ -1518,7 +1518,7 @@ export default function App() {
                     title="Settings & data protection."
                     subtitle="Review your data guarantees, export records and verify system state."
                   />
-                  <AdministratorPanel />
+                  <AdministratorPanel profile={profile} onNotify={notify} />
                   <div className="dashboard-grid">
                     <section className="panel">
                       <div className="panel-head">
@@ -1599,22 +1599,28 @@ export default function App() {
                             Permanent purge removes all customer accounts, loan contracts, payment receipts, and query tickets from active operations. Administrative owner profiles, encryption keys, and system audit configurations are preserved.
                           </p>
                         </div>
-                        <div style={{display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap'}}>
-                          <button
-                            type="button"
-                            className="button danger"
-                            onClick={() => {
-                              setFormError('');
-                              setPurgeInput('');
-                              setModal('purge_ledger');
-                            }}
-                          >
-                            Initiate permanent ledger purge...
-                          </button>
-                          <small style={{color: archiveDownloaded ? '#34d399' : '#f87171'}}>
-                            {archiveDownloaded ? '✓ Pre-purge archive downloaded' : '⚠ Pre-purge archive recommended'}
-                          </small>
-                        </div>
+                        {profile?.is_primary ? (
+                          <div style={{display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap'}}>
+                            <button
+                              type="button"
+                              className="button danger"
+                              onClick={() => {
+                                setFormError('');
+                                setPurgeInput('');
+                                setModal('purge_ledger');
+                              }}
+                            >
+                              Initiate permanent ledger purge...
+                            </button>
+                            <small style={{color: archiveDownloaded ? '#34d399' : '#f87171'}}>
+                              {archiveDownloaded ? '✓ Pre-purge archive downloaded' : '⚠ Pre-purge archive recommended'}
+                            </small>
+                          </div>
+                        ) : (
+                          <p className="muted" style={{margin: 0}}>
+                            Reserved for the Primary Administrator. Co-financer accounts cannot purge the ledger.
+                          </p>
+                        )}
                         {purgeSafetyResult && (
                           <div className="purge-safety-badge">
                             {purgeSafetyResult}

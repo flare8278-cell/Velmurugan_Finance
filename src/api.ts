@@ -90,7 +90,11 @@ export async function logout() {
     await rpc('finance_lock_session');
   } catch {}
   try {
-    await supabase.auth.signOut({scope: 'local'});
+    await supabase.auth.signOut({scope: 'global'});
+  } catch {
+    try {
+      await supabase.auth.signOut({scope: 'local'});
+    } catch {}
   } finally {
     if (typeof sessionStorage !== 'undefined') {
       browserStorage?.removeItem(sessionKey);
