@@ -1059,3 +1059,180 @@ export function buildReceiptHtml(
 </html>
 `;
 }
+
+export type ClientLoanBoxItem = {
+  loan: Loan;
+  kind: 'monthly' | 'installment';
+  kindLabel: string;
+  rateLabel: string;
+  statusLabel: string;
+  settled: boolean;
+  hasAttention: boolean;
+  outstandingPaise: number;
+  originalPaise: number;
+};
+
+export type ClientLoanBoxSummary = {
+  client: Client;
+  items: ClientLoanBoxItem[];
+  monthlyCount: number;
+  installmentCount: number;
+  activeCount: number;
+  settledCount: number;
+  attentionCount: number;
+  totalOutstandingPaise: number;
+  totalCapitalRemainingPaise: number;
+  totalInterestDuePaise: number;
+  totalBorrowedPaise: number;
+};
+
+/**
+ * Groups all loans by client into square-card summaries listing both monthly-interest
+ * and installment loans with exact paise totals and priority ordering.
+ */
+export function summarizeClientLoanBoxes(
+  clients: Client[],
+  loans: Loan[],
+  installments: LoanInstallment[],
+  businessDateValue: string
+): ClientLoanBoxSummary[] {
+  const byClient = new Map<string, Loan[]>();
+  for (const loan of loans) {
+    const list = byClient.get(loan.client_id);
+    if (list) list.push(loan);
+    else byClient.set(loan.client_id, [loan]);
+  }
+
+  const summaries: ClientLoanBoxSummary[] = clients.map(client => {
+    const clientLoans = byClient.get(client.id) || [];
+    let monthlyCount = 0;
+    let installmentCount = 0;
+    let activeCount = 0;
+    let settledCount = 0;
+    let attentionCount = 0;
+    let totalOutstandingPaise = 0;
+    let totalCapitalRemainingPaise = 0;
+    let totalInterestDuePaise = 0;
+    let totalBorrowedPaise = 0;
+
+    const items: ClientLoanBoxItem[] = clientLoans.map(loan => {
+      const installmentMode = isInstallmentLoan(loan);
+      const monthlyRateFlatMode = isMonthlyRateFlatInstallmentLoan(loan);
+      const flatMode = isFlatInstallmentLoan(loan);
+      const legacyFlatMode = isLegacyFlatTotalLoan(loan);
+      const semimonthlyMode = isSemimonthlyInstallmentLoan(loan);
+      const instLedger = installmentMode
+        ? allocateLoanInstallments(loan, installments, businessDateValue)
+        : null;
+      const totalCount =
+        instLedger?.rows.length ||
+        getExpectedInstallmentCount(loan) ||
+        Number(loan.installment_months || 0);
+
+      const settled = isLoanClosed(loan);
+      const interestDuePaise = Math.max(0, toPaise(loan.balance.interest));
+      const capitalRemPaise = Math.max(0, toPaise(loan.balance.principal));
+      const outstandingPaise = Math.max(0, toPaise(loan.balance.total));
+      const originalPaise = Math.max(0, toPaise(loan.original_principal));
+
+      const hasAttention =
+        !settled &&
+        (installmentMode
+          ? Boolean(
+              instLedger &&
+                (instLedger.overdueCount > 0 ||
+                  instLedger.dueTodayCount > 0 ||
+                  interestDuePaise > 0)
+            )
+          : interestDuePaise > 0);
+
+      if (installmentMode) installmentCount++;
+      else monthlyCount++;
+      if (settled) settledCount++;
+      else activeCount++;
+      if (hasAttention) attentionCount++;
+
+      totalOutstandingPaise += outstandingPaise;
+      totalCapitalRemainingPaise += capitalRemPaise;
+      totalInterestDuePaise += interestDuePaise;
+      totalBorrowedPaise += originalPaise;
+
+      const kindLabel = installmentMode
+        ? monthlyRateFlatMode
+          ? `Installment · ${totalCount}x ${semimonthlyMode ? '15-day' : 'monthly'}`
+          : flatMode
+          ? `Installment · ${totalCount}x flat`
+          : `Installment · ${totalCount}x EMI`
+        : 'Monthly interest';
+
+      const rateLabel = monthlyRateFlatMode
+        ? `${loan.monthly_rate}%/mo (${getInstallmentTotalRatePercent(loan)}% total)`
+        : legacyFlatMode
+        ? `${loan.monthly_rate}% total`
+        : `${loan.monthly_rate}%/mo`;
+
+      const statusLabel = settled
+        ? 'Settled'
+        : instLedger && instLedger.overdueCount > 0
+        ? `${instLedger.overdueCount} overdue`
+        : instLedger && instLedger.dueTodayCount > 0
+        ? `${instLedger.dueTodayCount} due today`
+        : interestDuePaise > 0 && !installmentMode
+        ? 'Interest unpaid'
+        : instLedger
+        ? `${instLedger.remainingCount}/${totalCount} left`
+        : 'Active';
+
+      return {
+        loan,
+        kind: installmentMode ? 'installment' : 'monthly',
+        kindLabel,
+        rateLabel,
+        statusLabel,
+        settled,
+        hasAttention,
+        outstandingPaise,
+        originalPaise
+      };
+    });
+
+    items.sort((a, b) => {
+      if (a.settled !== b.settled) return a.settled ? 1 : -1;
+      if (a.hasAttention !== b.hasAttention) return a.hasAttention ? -1 : 1;
+      if (a.kind !== b.kind) return a.kind === 'monthly' ? -1 : 1;
+      return b.loan.disbursed_on.localeCompare(a.loan.disbursed_on);
+    });
+
+    return {
+      client,
+      items,
+      monthlyCount,
+      installmentCount,
+      activeCount,
+      settledCount,
+      attentionCount,
+      totalOutstandingPaise,
+      totalCapitalRemainingPaise,
+      totalInterestDuePaise,
+      totalBorrowedPaise
+    };
+  });
+
+  summaries.sort((a, b) => {
+    if ((a.attentionCount > 0) !== (b.attentionCount > 0)) {
+      return a.attentionCount > 0 ? -1 : 1;
+    }
+    if ((a.activeCount > 0) !== (b.activeCount > 0)) {
+      return a.activeCount > 0 ? -1 : 1;
+    }
+    if (a.totalOutstandingPaise !== b.totalOutstandingPaise) {
+      return b.totalOutstandingPaise - a.totalOutstandingPaise;
+    }
+    if ((a.items.length > 0) !== (b.items.length > 0)) {
+      return a.items.length > 0 ? -1 : 1;
+    }
+    return a.client.name.localeCompare(b.client.name);
+  });
+
+  return summaries;
+}

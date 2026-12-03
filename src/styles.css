@@ -1409,6 +1409,228 @@ tr:hover td {
   color: #f0f6fc;
 }
 
+/* Client square-box directory & grouped drill-down inside Loans workspace */
+.client-loan-toolbar,
+.loans-drilldown-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.client-loan-toolbar .search,
+.client-loan-toolbar select,
+.loans-drilldown-bar select {
+  width: auto;
+  min-width: 230px;
+  max-width: 320px;
+}
+
+.client-loan-box-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.client-loan-box {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  width: 100%;
+  min-height: 295px;
+  padding: 22px;
+  border-radius: 18px;
+  background: #121d2b;
+  border: 1px solid rgba(148, 179, 207, 0.16);
+  box-shadow: 0 4px 16px rgba(4, 10, 18, 0.24);
+  color: var(--text);
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.client-loan-box:hover {
+  background: #162334;
+  border-color: rgba(100, 181, 214, 0.36);
+  box-shadow: 0 8px 24px rgba(4, 10, 18, 0.34);
+}
+
+.client-loan-box.has-attention {
+  border-color: rgba(224, 195, 137, 0.28);
+}
+
+.client-loan-box.is-empty {
+  opacity: 0.84;
+}
+
+.client-loan-box-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.client-loan-box-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.client-loan-box-identity strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ebf1f7;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.client-loan-box-identity small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.client-loan-box-totals {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(148, 179, 207, 0.1);
+}
+
+.client-loan-box-totals small {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+}
+
+.client-loan-box-totals strong {
+  display: block;
+  font-size: 19px;
+  font-weight: 700;
+  color: #ebf1f7;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.client-loan-box-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.client-loan-type-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: #95c9df;
+  background: rgba(75, 163, 199, 0.12);
+  border: 1px solid rgba(149, 201, 223, 0.18);
+  border-radius: 99px;
+  padding: 2px 9px;
+}
+
+.client-loan-box-list {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.client-loan-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #172536;
+  border: 1px solid rgba(148, 179, 207, 0.1);
+}
+
+.client-loan-mini-main {
+  min-width: 0;
+}
+
+.client-loan-mini-main strong,
+.client-loan-mini-right strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ebf1f7;
+  font-variant-numeric: tabular-nums;
+}
+
+.client-loan-mini-main small,
+.client-loan-mini-right small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.client-loan-mini-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.client-loan-mini-right small.warn-text {
+  color: #e0c389;
+  font-weight: 600;
+}
+
+.client-loan-box-more,
+.client-loan-box-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 4px 0 0;
+}
+
+.client-loan-box-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 179, 207, 0.08);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #95c9df;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.client-loans-group {
+  margin-bottom: 26px;
+}
+
+.loans-group-head {
+  margin-bottom: 14px;
+}
+
+.loans-group-head h3 {
+  font-size: 15px;
+  font-weight: 650;
+  color: #ebf1f7;
+}
+
+.loans-group-head h3 small {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
 /* ==========================================================================
    Questions Layout
    ========================================================================== */

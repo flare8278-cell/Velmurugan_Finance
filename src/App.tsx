@@ -51,6 +51,7 @@ import {
   previewInstallmentPaymentAllocation,
   sumMoney,
   summarizeBorrowerHome,
+  summarizeClientLoanBoxes,
   toPaise
 } from './borrowerLedger';
 import {
@@ -864,6 +865,9 @@ export default function App() {
               onClick={() => {
                 setPage(p);
                 setMobile(false);
+                if (owner && p === 'loans') {
+                  setChosenClient('');
+                }
                 setSelectedLoanId(null);
                 setLoansFilter('active');
                 setReceipt(null);
@@ -1267,54 +1271,23 @@ export default function App() {
               )}
               {page === 'loans' && (
                 owner ? (
-                  <>
-                    <PageIntro
-                      eyebrow="CAPITAL & TERMS"
-                      title="Active loans."
-                      subtitle="Interest is simple and accrued monthly on the remaining principal."
-                      actions={
-                        <button
-                          type="button"
-                          className="button primary"
-                          onClick={() => open('loan')}
-                        >
-                          <GiveMoneyIcon size={15} /> Give money
-                        </button>
-                      }
-                    />
-                    <div className="filter-group">
-                      <label htmlFor="loans-client-select" className="filter">
-                        Client
-                      </label>
-                      <select
-                        id="loans-client-select"
-                        value={chosenClient}
-                        onChange={e => setChosenClient(e.target.value)}
-                      >
-                        <option value="">All clients</option>
-                        {data.clients.map(c => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} · {c.customer_code}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <LoanCards
-                      loans={data.loans.filter(
-                        l => !chosenClient || l.client_id === chosenClient
-                      )}
-                      clients={data.clients}
-                      installments={data.installments || []}
-                      businessDateValue={data.business_date || businessDate()}
-                      owner={owner}
-                      onPayment={l => open('payment', l.client_id, l.id)}
-                      onEditRate={l => {
-                        setChosenClient(l.client_id);
-                        setChosenLoan(l.id);
-                        setModal('edit_loan');
-                      }}
-                    />
-                  </>
+                  <OwnerLoansWorkspace
+                    clients={data.clients}
+                    loans={data.loans}
+                    installments={data.installments || []}
+                    businessDateValue={data.business_date || businessDate()}
+                    chosenClient={chosenClient}
+                    search={search}
+                    onChangeSearch={setSearch}
+                    onSelectClient={setChosenClient}
+                    onGiveMoney={cid => open('loan', cid || '')}
+                    onPayment={l => open('payment', l.client_id, l.id)}
+                    onEditRate={l => {
+                      setChosenClient(l.client_id);
+                      setChosenLoan(l.id);
+                      setModal('edit_loan');
+                    }}
+                  />
                 ) : (
                   <BorrowerLoansView
                     loans={data.loans}
@@ -3181,6 +3154,312 @@ function ClientTable({
       </table>
       {!clients.length && <p className="empty">No client records yet.</p>}
     </div>
+  );
+}
+
+function OwnerLoansWorkspace({
+  clients,
+  loans,
+  installments,
+  businessDateValue,
+  chosenClient,
+  search,
+  onChangeSearch,
+  onSelectClient,
+  onGiveMoney,
+  onPayment,
+  onEditRate
+}: {
+  clients: Client[];
+  loans: Loan[];
+  installments: LoanInstallment[];
+  businessDateValue: string;
+  chosenClient: string;
+  search: string;
+  onChangeSearch: (value: string) => void;
+  onSelectClient: (clientId: string) => void;
+  onGiveMoney: (clientId?: string) => void;
+  onPayment: (loan: Loan) => void;
+  onEditRate: (loan: Loan) => void;
+}) {
+  const boxes = summarizeClientLoanBoxes(
+    clients,
+    loans,
+    installments,
+    businessDateValue
+  );
+  const selectedBox = chosenClient
+    ? boxes.find(b => b.client.id === chosenClient)
+    : undefined;
+
+  if (selectedBox) {
+    const monthlyLoans = selectedBox.items
+      .filter(i => i.kind === 'monthly')
+      .map(i => i.loan);
+    const installmentLoans = selectedBox.items
+      .filter(i => i.kind === 'installment')
+      .map(i => i.loan);
+    const firstPayable = selectedBox.items.find(i => !i.settled)?.loan;
+
+    return (
+      <>
+        <div className="loans-drilldown-bar">
+          <button
+            type="button"
+            className="button secondary small"
+            onClick={() => onSelectClient('')}
+          >
+            ← All client boxes
+          </button>
+          <select
+            id="loans-client-select"
+            value={chosenClient}
+            onChange={e => onSelectClient(e.target.value)}
+            aria-label="Switch client"
+          >
+            <option value="">All client boxes</option>
+            {boxes.map(b => (
+              <option key={b.client.id} value={b.client.id}>
+                {b.client.name} · {b.client.customer_code} ({b.items.length})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <PageIntro
+          eyebrow={`CLIENT LOANS · ${selectedBox.client.customer_code}`}
+          title={selectedBox.client.name}
+          subtitle={`${selectedBox.items.length} loan${selectedBox.items.length === 1 ? '' : 's'} received · ${selectedBox.monthlyCount} monthly interest · ${selectedBox.installmentCount} installment · Total outstanding ${money(fromPaise(selectedBox.totalOutstandingPaise))}`}
+          actions={
+            <>
+              {firstPayable && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => onPayment(firstPayable)}
+                >
+                  <GetMoneyIcon size={15} /> Get money
+                </button>
+              )}
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => onGiveMoney(selectedBox.client.id)}
+              >
+                <GiveMoneyIcon size={15} /> Give money
+              </button>
+            </>
+          }
+        />
+
+        {monthlyLoans.length > 0 && (
+          <section className="client-loans-group">
+            <div className="loans-group-head">
+              <h3>
+                Monthly interest loans <small>{monthlyLoans.length}</small>
+              </h3>
+            </div>
+            <LoanCards
+              loans={monthlyLoans}
+              clients={clients}
+              installments={installments}
+              businessDateValue={businessDateValue}
+              owner
+              onPayment={onPayment}
+              onEditRate={onEditRate}
+            />
+          </section>
+        )}
+
+        {installmentLoans.length > 0 && (
+          <section className="client-loans-group">
+            <div className="loans-group-head">
+              <h3>
+                Installment loans <small>{installmentLoans.length}</small>
+              </h3>
+            </div>
+            <LoanCards
+              loans={installmentLoans}
+              clients={clients}
+              installments={installments}
+              businessDateValue={businessDateValue}
+              owner
+              onPayment={onPayment}
+              onEditRate={onEditRate}
+            />
+          </section>
+        )}
+
+        {selectedBox.items.length === 0 && (
+          <section className="panel">
+            <p className="empty">
+              No loans received by {selectedBox.client.name} yet.
+            </p>
+          </section>
+        )}
+      </>
+    );
+  }
+
+  const query = search.trim().toLowerCase();
+  const visibleBoxes = boxes.filter(
+    b =>
+      !query ||
+      b.client.name.toLowerCase().includes(query) ||
+      b.client.customer_code.toLowerCase().includes(query) ||
+      b.client.phone.toLowerCase().includes(query)
+  );
+
+  return (
+    <>
+      <PageIntro
+        eyebrow="CAPITAL & TERMS"
+        title="Loans by client."
+        subtitle="Every square box represents a client with the monthly-interest and installment loans they received. Click a box to open their loans."
+        actions={
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => onGiveMoney()}
+          >
+            <GiveMoneyIcon size={15} /> Give money
+          </button>
+        }
+      />
+
+      <div className="client-loan-toolbar">
+        <input
+          className="search"
+          placeholder="Search client name, ID or phone…"
+          value={search}
+          onChange={e => onChangeSearch(e.target.value)}
+          aria-label="Search clients on loans page"
+        />
+        <select
+          id="loans-client-select"
+          value={chosenClient}
+          onChange={e => onSelectClient(e.target.value)}
+          aria-label="Open a client's loans"
+        >
+          <option value="">All clients ({boxes.length})</option>
+          {boxes.map(b => (
+            <option key={b.client.id} value={b.client.id}>
+              {b.client.name} · {b.client.customer_code} ({b.items.length})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="client-loan-box-grid">
+        {visibleBoxes.map(box => {
+          const badgeText =
+            box.items.length === 0
+              ? 'No loans'
+              : box.attentionCount > 0
+              ? `${box.attentionCount} need attention`
+              : box.activeCount === 0
+              ? 'Settled'
+              : `${box.items.length} ${box.items.length === 1 ? 'loan' : 'loans'}`;
+
+          return (
+            <button
+              key={box.client.id}
+              type="button"
+              className={
+                'client-loan-box' +
+                (box.attentionCount > 0 ? ' has-attention' : '') +
+                (box.items.length === 0 ? ' is-empty' : '')
+              }
+              onClick={() => onSelectClient(box.client.id)}
+            >
+              <div className="client-loan-box-head">
+                <div className="client-loan-box-identity">
+                  <span className="avatar">{box.client.name[0]}</span>
+                  <div>
+                    <strong>{box.client.name}</strong>
+                    <small>{box.client.customer_code}</small>
+                  </div>
+                </div>
+                <span className={'badge ' + (box.attentionCount > 0 ? 'warm' : '')}>
+                  {badgeText}
+                </span>
+              </div>
+
+              <div className="client-loan-box-totals">
+                <div>
+                  <small>Total outstanding</small>
+                  <strong>{money(fromPaise(box.totalOutstandingPaise))}</strong>
+                </div>
+                <div className="client-loan-box-tags">
+                  {box.monthlyCount > 0 && (
+                    <span className="client-loan-type-tag">
+                      {box.monthlyCount} monthly
+                    </span>
+                  )}
+                  {box.installmentCount > 0 && (
+                    <span className="client-loan-type-tag">
+                      {box.installmentCount} installment
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="client-loan-box-list">
+                {box.items.slice(0, 4).map(item => (
+                  <div key={item.loan.id} className="client-loan-mini-row">
+                    <div className="client-loan-mini-main">
+                      <strong>{item.kindLabel}</strong>
+                      <small>
+                        #{item.loan.id.slice(0, 8).toUpperCase()} · {item.rateLabel}
+                      </small>
+                    </div>
+                    <div className="client-loan-mini-right">
+                      <strong>
+                        {money(
+                          fromPaise(
+                            item.settled ? item.originalPaise : item.outstandingPaise
+                          )
+                        )}
+                      </strong>
+                      <small className={item.hasAttention ? 'warn-text' : ''}>
+                        {item.statusLabel}
+                      </small>
+                    </div>
+                  </div>
+                ))}
+                {box.items.length > 4 && (
+                  <p className="client-loan-box-more">
+                    +{box.items.length - 4} more loan{box.items.length - 4 === 1 ? '' : 's'} inside
+                  </p>
+                )}
+                {box.items.length === 0 && (
+                  <p className="client-loan-box-empty">
+                    No loans issued yet for this client.
+                  </p>
+                )}
+              </div>
+
+              <div className="client-loan-box-foot">
+                <span>
+                  {box.items.length > 0
+                    ? `View ${box.items.length} ${box.items.length === 1 ? 'loan' : 'loans'}`
+                    : 'Open client account'}
+                </span>
+                <ChevronRightIcon size={14} />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {!visibleBoxes.length && (
+        <section className="panel">
+          <p className="empty">
+            {search ? 'No client matches your search.' : 'No clients added yet.'}
+          </p>
+        </section>
+      )}
+    </>
   );
 }
 
