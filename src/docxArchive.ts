@@ -1,5 +1,6 @@
 import type {Workspace} from './types';
 import {money, date} from './api';
+import {fromPaise, sumMoney, toPaise} from './borrowerLedger';
 
 // CRC32 Table
 const makeCrcTable = () => {
@@ -215,10 +216,10 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
   const payments = data.payments || [];
   const installments = data.installments || [];
 
-  const totalCapital = loans.reduce((acc, l) => acc + Number(l.original_principal || 0), 0);
-  const totalPrincipalDue = loans.reduce((acc, l) => acc + Number(l.balance?.principal || 0), 0);
-  const totalInterestDue = loans.reduce((acc, l) => acc + Number(l.balance?.interest || 0), 0);
-  const totalRepaid = payments.reduce((acc, p) => acc + Number(p.amount || 0), 0);
+  const totalCapital = sumMoney(loans.map(l => l.original_principal || 0));
+  const totalPrincipalDue = sumMoney(loans.map(l => l.balance?.principal || 0));
+  const totalInterestDue = sumMoney(loans.map(l => l.balance?.interest || 0));
+  const totalRepaid = sumMoney(payments.map(p => p.amount || 0));
   const installmentLoansCount = loans.filter(
     l =>
       l.terms_code === 'installment_reducing_v1' ||
@@ -267,7 +268,7 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
       ],
       clients.map(c => {
         const clientLoans = loans.filter(l => l.client_id === c.id);
-        const clientPrincipal = clientLoans.reduce((s, l) => s + Number(l.balance?.principal || 0), 0);
+        const clientPrincipal = sumMoney(clientLoans.map(l => l.balance?.principal || 0));
         return [
           c.customer_code,
           c.name,
@@ -322,9 +323,11 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
         {label: 'Remaining', width: 1900, numeric: true}
       ],
       installments.map(inst => {
-        const rem = Math.max(
-          0,
-          Number(inst.total_due) - Number(inst.principal_paid) - Number(inst.interest_paid)
+        const rem = fromPaise(
+          Math.max(
+            0,
+            toPaise(inst.total_due) - toPaise(inst.principal_paid) - toPaise(inst.interest_paid)
+          )
         );
         return [
           `${inst.loan_id.slice(0, 6).toUpperCase()} #${inst.installment_number}`,

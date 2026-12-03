@@ -6,6 +6,7 @@ import type {
   LoanInstallment,
   Payment
 } from './types.ts';
+import {percentOfPaise} from './installments.ts';
 
 export type ChargeAllocationStatus =
   | 'paid'
@@ -145,11 +146,28 @@ export type PersistedInstallmentSupport = {
 };
 
 export function toPaise(value: number | string | null | undefined): number {
-  return Math.round(Number(value || 0) * 100);
+  if (value === null || value === undefined || value === '') return 0;
+  const raw = typeof value === 'string' ? value.trim() : String(value);
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(raw);
+  if (match && (match[2] || match[3])) {
+    const sign = match[1] === '-' ? -1 : 1;
+    const whole = Number(match[2] || '0');
+    const frac = (match[3] || '').padEnd(3, '0');
+    const paise = whole * 100 + Number(frac.slice(0, 2)) + (frac[2] >= '5' ? 1 : 0);
+    return paise === 0 ? 0 : sign * paise;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const rounded = Math.round(num * 100);
+  return rounded === 0 ? 0 : rounded;
 }
 
 export function fromPaise(paise: number): number {
   return paise / 100;
+}
+
+export function sumMoney(values: ReadonlyArray<number | string | null | undefined>): number {
+  return fromPaise(values.reduce<number>((sum, value) => sum + toPaise(value), 0));
 }
 
 export function isLegacyFlatTotalLoan(loan: Pick<Loan, 'terms_code'>): boolean {
@@ -241,8 +259,9 @@ export function estimateMonthlyInterestPaise(
   loan: Pick<Loan, 'balance'> & {monthly_rate?: number}
 ): number {
   const principalPaise = Math.max(0, toPaise(loan.balance.principal));
-  if (principalPaise === 0) return 0;
-  return Math.round((principalPaise * Number(loan.monthly_rate || 0)) / 100);
+  const ratePercent = Number(loan.monthly_rate || 0);
+  if (principalPaise === 0 || !Number.isFinite(ratePercent) || ratePercent <= 0) return 0;
+  return percentOfPaise(principalPaise, ratePercent);
 }
 
 export function isLoanClosed(loan: Pick<Loan, 'balance'>): boolean {

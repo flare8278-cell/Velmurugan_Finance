@@ -32,6 +32,7 @@ import {
   allocateLoanInstallments,
   allocateLoanInterestCharges,
   buildReceiptHtml,
+  estimateMonthlyInterestPaise,
   followingHalfMonthEndYmd,
   followingMonthEndYmd,
   formatReceiptFilename,
@@ -48,6 +49,7 @@ import {
   isSemimonthlyInstallmentLoan,
   partitionAndSortBorrowerLoans,
   previewInstallmentPaymentAllocation,
+  sumMoney,
   summarizeBorrowerHome,
   toPaise
 } from './borrowerLedger';
@@ -712,19 +714,21 @@ export default function App() {
   };
 
   const totals = {
-    capital: data.loans.reduce((n, l) => n + Number(l.balance.principal), 0),
-    interest: data.loans.reduce((n, l) => n + Number(l.balance.interest), 0),
-    monthly: data.loans.reduce((n, l) => {
-      if (isInstallmentLoan(l)) {
-        const instLedger = allocateLoanInstallments(
-          l,
-          data.installments || [],
-          data.business_date || businessDate()
-        );
-        return n + fromPaise(instLedger.upcomingInterestEstimatePaise);
-      }
-      return n + (Number(l.balance.principal) * Number(l.monthly_rate)) / 100;
-    }, 0)
+    capital: sumMoney(data.loans.map(l => l.balance.principal)),
+    interest: sumMoney(data.loans.map(l => l.balance.interest)),
+    monthly: fromPaise(
+      data.loans.reduce((n, l) => {
+        if (isInstallmentLoan(l)) {
+          const instLedger = allocateLoanInstallments(
+            l,
+            data.installments || [],
+            data.business_date || businessDate()
+          );
+          return n + instLedger.upcomingInterestEstimatePaise;
+        }
+        return n + estimateMonthlyInterestPaise(l);
+      }, 0)
+    )
   };
 
   const paymentClientOptions = getPaymentClientOptions(
@@ -747,25 +751,33 @@ export default function App() {
   const selectedInstallmentPreview = selectedPaymentIsInstallment
     ? previewInstallmentPaymentAllocation(selectedPaymentInstallments, paymentAmount)
     : null;
-  const interestPortion = selectedInstallmentPreview
-    ? fromPaise(selectedInstallmentPreview.interestPaise)
+  const requestedPaymentPaise = Math.max(0, toPaise(paymentAmount));
+  const availableInterestPaise = Math.max(
+    0,
+    toPaise(selectedPaymentLoan?.balance.interest || 0)
+  );
+  const availablePrincipalPaise = Math.max(
+    0,
+    toPaise(selectedPaymentLoan?.balance.principal || 0)
+  );
+  const interestPortionPaise = selectedInstallmentPreview
+    ? selectedInstallmentPreview.interestPaise
+    : Math.min(requestedPaymentPaise, availableInterestPaise);
+  const capitalPortionPaise = selectedInstallmentPreview
+    ? selectedInstallmentPreview.principalPaise
     : Math.min(
-        Number(paymentAmount || 0),
-        Number(selectedPaymentLoan?.balance.interest || 0)
+        availablePrincipalPaise,
+        Math.max(0, requestedPaymentPaise - interestPortionPaise)
       );
-  const capitalPortion = selectedInstallmentPreview
-    ? fromPaise(selectedInstallmentPreview.principalPaise)
-    : Math.min(
-        Number(selectedPaymentLoan?.balance.principal || 0),
-        Math.max(0, Number(paymentAmount || 0) - interestPortion)
-      );
+  const interestPortion = fromPaise(interestPortionPaise);
+  const capitalPortion = fromPaise(capitalPortionPaise);
   const selectedPaymentMax = selectedPaymentLoan
     ? selectedPaymentIsInstallment
       ? Number(
           selectedPaymentLoan.balance.max_payment ??
             fromPaise(selectedInstallmentPreview?.maxPaymentPaise || 0)
         )
-      : Number(selectedPaymentLoan.balance.total || 0)
+      : fromPaise(toPaise(selectedPaymentLoan.balance.total || 0))
     : 0;
 
   function transactionTable(payments: Payment[]) {
@@ -1339,22 +1351,16 @@ export default function App() {
                   <div className="stats">
                     <Stat
                       label="Total received"
-                      value={money(
-                        data.payments.reduce((n, p) => n + Number(p.amount), 0)
-                      )}
+                      value={money(sumMoney(data.payments.map(p => p.amount)))}
                       feature
                     />
                     <Stat
                       label="Principal collected"
-                      value={money(
-                        data.payments.reduce((n, p) => n + Number(p.principal_paid), 0)
-                      )}
+                      value={money(sumMoney(data.payments.map(p => p.principal_paid)))}
                     />
                     <Stat
                       label="Interest collected"
-                      value={money(
-                        data.payments.reduce((n, p) => n + Number(p.interest_paid), 0)
-                      )}
+                      value={money(sumMoney(data.payments.map(p => p.interest_paid)))}
                     />
                   </div>
                   <section className="panel">
@@ -1475,18 +1481,22 @@ export default function App() {
                       <Stat
                         label="Outstanding capital"
                         value={money(
-                          data.loans
-                            .filter(l => !chosenClient || l.client_id === chosenClient)
-                            .reduce((n, l) => n + Number(l.balance.principal), 0)
+                          sumMoney(
+                            data.loans
+                              .filter(l => !chosenClient || l.client_id === chosenClient)
+                              .map(l => l.balance.principal)
+                          )
                         )}
                         feature
                       />
                       <Stat
                         label="Unpaid interest"
                         value={money(
-                          data.loans
-                            .filter(l => !chosenClient || l.client_id === chosenClient)
-                            .reduce((n, l) => n + Number(l.balance.interest), 0)
+                          sumMoney(
+                            data.loans
+                              .filter(l => !chosenClient || l.client_id === chosenClient)
+                              .map(l => l.balance.interest)
+                          )
                         )}
                       />
                     </div>
@@ -1746,22 +1756,16 @@ export default function App() {
                   const clientPayments = data.payments.filter(p =>
                     clientLoans.some(l => l.id === p.loan_id)
                   );
-                  const totalBorrowed = clientLoans.reduce(
-                    (acc, l) => acc + Number(l.original_principal),
-                    0
+                  const totalBorrowed = sumMoney(
+                    clientLoans.map(l => l.original_principal)
                   );
-                  const principalBalance = clientLoans.reduce(
-                    (acc, l) => acc + Number(l.balance.principal),
-                    0
+                  const principalBalance = sumMoney(
+                    clientLoans.map(l => l.balance.principal)
                   );
-                  const interestBalance = clientLoans.reduce(
-                    (acc, l) => acc + Number(l.balance.interest),
-                    0
+                  const interestBalance = sumMoney(
+                    clientLoans.map(l => l.balance.interest)
                   );
-                  const totalPaid = clientPayments.reduce(
-                    (acc, p) => acc + Number(p.amount),
-                    0
-                  );
+                  const totalPaid = sumMoney(clientPayments.map(p => p.amount));
 
                   return (
                     <>
@@ -2179,9 +2183,8 @@ export default function App() {
                     const clientPayments = data.payments.filter(p =>
                       clientLoans.some(l => l.id === p.loan_id)
                     );
-                    const totalBalance = clientLoans.reduce(
-                      (acc, l) => acc + Number(l.balance.total),
-                      0
+                    const totalBalance = sumMoney(
+                      clientLoans.map(l => l.balance.total)
                     );
 
                     return (
@@ -2777,10 +2780,12 @@ export default function App() {
                               <span>New Remaining Principal:</span>
                               <strong style={{color: 'var(--navy)'}}>
                                 {money(
-                                  Math.max(
-                                    0,
-                                    Number(selectedPaymentLoan.balance.principal) -
-                                      capitalPortion
+                                  fromPaise(
+                                    Math.max(
+                                      0,
+                                      toPaise(selectedPaymentLoan.balance.principal) -
+                                        capitalPortionPaise
+                                    )
                                   )
                                 )}
                               </strong>
@@ -3138,10 +3143,10 @@ function ClientTable({
                   </div>
                 </td>
                 <td>
-                  {money(ls.reduce((n, l) => n + Number(l.balance.principal), 0))}
+                  {money(sumMoney(ls.map(l => l.balance.principal)))}
                 </td>
                 <td>
-                  {money(ls.reduce((n, l) => n + Number(l.balance.interest), 0))}
+                  {money(sumMoney(ls.map(l => l.balance.interest)))}
                 </td>
                 <td>
                   <div style={{display: 'flex', gap: 6, alignItems: 'center'}}>
@@ -3282,9 +3287,7 @@ function LoanCards({
                 <>
                   <Fact
                     label="Next interest estimate"
-                    value={money(
-                      (Number(l.balance.principal) * Number(l.monthly_rate)) / 100
-                    )}
+                    value={money(fromPaise(estimateMonthlyInterestPaise(l)))}
                   />
                   <Fact label="Borrowed on" value={date(l.disbursed_on)} />
                   <Fact label="First interest due" value={date(l.first_due_on)} />

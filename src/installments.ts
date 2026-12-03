@@ -8,6 +8,14 @@ export type Installment = {
 
 export type InstallmentScheduleFrequency = 'monthly' | 'semimonthly';
 
+/** Scales a percentage (up to 4 decimals) into half-up rounded integer paise. */
+export function percentOfPaise(amountPaise: number, ratePercent: number, multiplier = 1): number {
+  const rateScaled = Math.round(ratePercent * 10000);
+  return Number(
+    (BigInt(amountPaise) * BigInt(rateScaled) * BigInt(multiplier) * 2n + 1_000_000n) / 2_000_000n
+  );
+}
+
 /** Amounts are integer paise. Legacy reducing-balance monthly EMI calculator preserved for existing schedules. */
 export function calculateInstallments(
   principalPaise: number,
@@ -30,7 +38,7 @@ export function calculateInstallments(
   let balance = principalPaise;
   return Array.from({length: months}, (_, index) => {
     const remainingMonths = months - index - 1;
-    const interest = Math.round(balance * rate);
+    const interest = percentOfPaise(balance, monthlyRatePercent);
     const principal = remainingMonths === 0
       ? balance
       : Math.min(balance - remainingMonths, Math.max(1, monthlyPayment - interest));
@@ -96,10 +104,7 @@ export function calculateFlatInstallments(
     throw new RangeError('Enter a total interest rate between 0 and 100%.');
   }
 
-  const rateScaled = Math.round(totalRatePercent * 10000);
-  const totalInterestPaise = Number(
-    (BigInt(principalPaise) * BigInt(rateScaled) * 2n + 1_000_000n) / 2_000_000n
-  );
+  const totalInterestPaise = percentOfPaise(principalPaise, totalRatePercent);
   return splitFlatInstallments(principalPaise, totalInterestPaise, months);
 }
 
@@ -129,9 +134,6 @@ export function calculateMonthlyRateInstallments(
     throw new RangeError('Enter a monthly interest rate between 0 and 100%.');
   }
 
-  const rateScaled = Math.round(monthlyRatePercent * 10000);
-  const totalInterestPaise = Number(
-    (BigInt(principalPaise) * BigInt(rateScaled) * BigInt(months) * 2n + 1_000_000n) / 2_000_000n
-  );
+  const totalInterestPaise = percentOfPaise(principalPaise, monthlyRatePercent, months);
   return splitFlatInstallments(principalPaise, totalInterestPaise, installmentCount);
 }
