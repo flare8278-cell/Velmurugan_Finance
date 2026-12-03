@@ -60,6 +60,13 @@ import {
   getPaymentSelectableLoans,
   resolveInitialPaymentSelection
 } from './paymentSelection';
+import {
+  areHistoryViewsEqual,
+  DEFAULT_HISTORY_VIEW,
+  normalizeHistoryView,
+  readHistoryView,
+  type AppHistoryView
+} from './historyNav';
 import type {
   Client,
   InstallmentAllocation,
@@ -148,18 +155,25 @@ export function CopyButton({text, label = 'Copy'}: {text: string; label?: string
 }
 
 export default function App() {
+  const [initialHistoryView] = useState<AppHistoryView>(
+    () =>
+      (typeof window !== 'undefined' && readHistoryView(window.history.state)) ||
+      DEFAULT_HISTORY_VIEW
+  );
   const [profile, setProfile] = useState<Profile | null>(null);
   const [initial, setInitial] = useState(true);
   const [sessionPresent, setSessionPresent] = useState(false);
   const [profileError, setProfileError] = useState('');
-  const [page, setPage] = useState<Page>('overview');
+  const [page, setPage] = useState<Page>(() => initialHistoryView.page);
   const [data, setData] = useState<Workspace>(empty);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [mobile, setMobile] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
   const [activeClient, setActiveClient] = useState<Client | null>(null);
-  const [chosenClient, setChosenClient] = useState('');
+  const [chosenClient, setChosenClient] = useState(
+    () => initialHistoryView.chosenClient
+  );
   const [chosenLoan, setChosenLoan] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -177,9 +191,15 @@ export default function App() {
   const [loanRateDraft, setLoanRateDraft] = useState('');
   const [loanMonthsDraft, setLoanMonthsDraft] = useState('12');
   const [loanDateDraft, setLoanDateDraft] = useState(() => businessDate());
-  const [selectedLoanId, setSelectedLoanId] = useState<string | null>(null);
-  const [loansFilter, setLoansFilter] = useState<'active' | 'closed'>('active');
-  const [collectionDate, setCollectionDate] = useState('');
+  const [selectedLoanId, setSelectedLoanId] = useState<string | null>(
+    () => initialHistoryView.selectedLoanId
+  );
+  const [loansFilter, setLoansFilter] = useState<'active' | 'closed'>(
+    () => initialHistoryView.loansFilter
+  );
+  const [collectionDate, setCollectionDate] = useState(
+    () => initialHistoryView.collectionDate
+  );
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [driveUrl, setDriveUrl] = useState('');
   const [archiveDownloaded, setArchiveDownloaded] = useState(false);
@@ -190,6 +210,9 @@ export default function App() {
   const authEpoch = useRef(0);
   const profileRef = useRef<Profile | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const historySyncedRef = useRef(false);
+  const applyingPopstateRef = useRef<AppHistoryView | null>(null);
+  const canEnterWorkspaceRef = useRef(false);
 
   const notify = (message: string) => {
     setToast(message);
@@ -207,10 +230,15 @@ export default function App() {
   }, []);
 
   const owner = profile?.role === 'owner';
+  const canEnterWorkspace = Boolean(profile && (owner ? profile.verified : profile.active));
+  canEnterWorkspaceRef.current = canEnterWorkspace;
 
   const resetPrivate = useCallback(() => {
     authEpoch.current++;
+    historySyncedRef.current = false;
+    applyingPopstateRef.current = null;
     setData(empty);
+    setPage('overview');
     setVaultKey(null);
     setVaultRow(null);
     setModal(null);
@@ -229,6 +257,9 @@ export default function App() {
     setThread('');
     setLoadError('');
     setSearch('');
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(DEFAULT_HISTORY_VIEW, '');
+    }
   }, []);
 
   const reload = useCallback(
@@ -351,6 +382,137 @@ export default function App() {
       setPage('overview');
     }
   }, [profile, owner, page]);
+
+  const currentHistoryView = normalizeHistoryView(
+    {page, chosenClient, selectedLoanId, loansFilter, collectionDate},
+    owner
+  );
+  const currentHistoryViewRef = useRef(currentHistoryView);
+  currentHistoryViewRef.current = currentHistoryView;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = (event: PopStateEvent) => {
+      if (!canEnterWorkspaceRef.current) return;
+      const currentOwner = profileRef.current?.role === 'owner';
+      const parsed = readHistoryView(event.state) || DEFAULT_HISTORY_VIEW;
+      const nextView = normalizeHistoryView(parsed, currentOwner);
+      const prevView = currentHistoryViewRef.current;
+
+      applyingPopstateRef.current = nextView;
+      setMobile(false);
+      setModal(null);
+      setActiveClient(null);
+      setReceipt(null);
+      setFormError('');
+      setPage(nextView.page);
+      setChosenClient(nextView.chosenClient);
+      setSelectedLoanId(nextView.selectedLoanId);
+      setLoansFilter(nextView.loansFilter);
+      setCollectionDate(nextView.collectionDate);
+
+      if (
+        prevView.page !== nextView.page ||
+        prevView.chosenClient !== nextView.chosenClient ||
+        prevView.selectedLoanId !== nextView.selectedLoanId
+      ) {
+        window.scrollTo({top: 0, behavior: 'auto'});
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!canEnterWorkspace) {
+      historySyncedRef.current = false;
+      applyingPopstateRef.current = null;
+      return;
+    }
+
+    const normalized = normalizeHistoryView(
+      {page, chosenClient, selectedLoanId, loansFilter, collectionDate},
+      owner
+    );
+    const needsClamp =
+      normalized.page !== page ||
+      (owner &&
+        (normalized.page === 'loans' || normalized.page === 'reports') &&
+        normalized.chosenClient !== chosenClient) ||
+      (!owner &&
+        normalized.page === 'loans' &&
+        normalized.selectedLoanId !== selectedLoanId) ||
+      (!owner &&
+        normalized.page === 'loans' &&
+        normalized.loansFilter !== loansFilter) ||
+      (owner &&
+        normalized.page === 'collections' &&
+        normalized.collectionDate !== collectionDate);
+
+    if (needsClamp) {
+      if (normalized.page !== page) setPage(normalized.page);
+      if (
+        owner &&
+        (normalized.page === 'loans' || normalized.page === 'reports') &&
+        normalized.chosenClient !== chosenClient
+      ) {
+        setChosenClient(normalized.chosenClient);
+      }
+      if (
+        !owner &&
+        normalized.page === 'loans' &&
+        normalized.selectedLoanId !== selectedLoanId
+      ) {
+        setSelectedLoanId(normalized.selectedLoanId);
+      }
+      if (
+        !owner &&
+        normalized.page === 'loans' &&
+        normalized.loansFilter !== loansFilter
+      ) {
+        setLoansFilter(normalized.loansFilter);
+      }
+      if (
+        owner &&
+        normalized.page === 'collections' &&
+        normalized.collectionDate !== collectionDate
+      ) {
+        setCollectionDate(normalized.collectionDate);
+      }
+      return;
+    }
+
+    if (applyingPopstateRef.current) {
+      if (areHistoryViewsEqual(normalized, applyingPopstateRef.current)) {
+        applyingPopstateRef.current = null;
+      }
+      return;
+    }
+
+    const currentTop = readHistoryView(window.history.state);
+    if (!historySyncedRef.current) {
+      historySyncedRef.current = true;
+      if (!currentTop || !areHistoryViewsEqual(currentTop, normalized)) {
+        window.history.replaceState(normalized, '');
+      }
+      return;
+    }
+
+    if (!currentTop) {
+      window.history.replaceState(normalized, '');
+    } else if (!areHistoryViewsEqual(currentTop, normalized)) {
+      window.history.pushState(normalized, '');
+    }
+  }, [
+    canEnterWorkspace,
+    owner,
+    page,
+    chosenClient,
+    selectedLoanId,
+    loansFilter,
+    collectionDate
+  ]);
 
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>;
