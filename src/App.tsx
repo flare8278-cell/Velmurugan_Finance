@@ -1912,8 +1912,8 @@ export default function App() {
                       <div>
                         <h2>Velmurugan Capital</h2>
                         <p className="muted">
-                          Salem · Clarity in every account · Statement as of{' '}
-                          {date(businessDate())}
+                          Coimbatore · Clarity in every account · Statement as of{' '}
+                          {date(data.business_date || businessDate())}
                         </p>
                       </div>
                       <span className="badge">Official statement</span>
@@ -5789,18 +5789,18 @@ function BorrowerProfileView({
           </div>
           <div className="contact-item">
             <small>Primary Contact</small>
-            <strong>Imran (Financer)</strong>
+            <strong>Vetri (Karur)</strong>
           </div>
           <div className="contact-item">
             <small>Support Email</small>
-            <div style={{display: 'flex', alignItems: 'center', gap: 6}}>
-              <strong>imran5426117@gmail.com</strong>
-              <CopyButton text="imran5426117@gmail.com" label="Email" />
+            <div style={{display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'}}>
+              <strong style={{overflowWrap: 'anywhere'}}>velmurugancapital2026@gmail.com</strong>
+              <CopyButton text="velmurugancapital2026@gmail.com" label="Email" />
             </div>
           </div>
           <div className="contact-item">
             <small>Office Location</small>
-            <strong>Salem, Tamil Nadu</strong>
+            <strong>Coimbatore, Tamil Nadu</strong>
           </div>
         </div>
       </section>

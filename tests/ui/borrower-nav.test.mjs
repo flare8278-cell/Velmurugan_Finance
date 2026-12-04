@@ -72,6 +72,9 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
   // Preserved questions and receipt viewing
   assert.match(appCode, /<QuestionThreads/, 'Must preserve QuestionThreads under Profile');
   assert.match(appCode, /setReceipt/, 'Must support viewing official payment receipts');
+  assert.match(appCode, /Vetri \(Karur\)/, 'Financer contact must display Vetri (Karur)');
+  assert.match(appCode, /velmurugancapital2026@gmail\.com/, 'Support email must display velmurugancapital2026@gmail.com');
+  assert.match(appCode, /Coimbatore, Tamil Nadu/, 'Office location must display Coimbatore, Tamil Nadu');
 
   // Velmurugan Capital brand updates & preserved infrastructure/compatibility
   assert.match(appCode, /Velmurugan <b className="gold">Capital<\/b>/, 'Sidebar split logo must display Velmurugan Capital');

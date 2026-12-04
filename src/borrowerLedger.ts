@@ -1015,8 +1015,8 @@ export function buildReceiptHtml(
     termsCode === 'installment_reducing_v1' ||
     termsCode === 'installment_flat_v1' ||
     termsCode === 'installment_flat_v2'
-      ? `Recorded under ${escapeHtml(termsCode)} (installments allocated chronologically, interest cleared prior to principal per installment). Salem · Clear accounts.`
-      : `Recorded under ${escapeHtml(termsCode)} (unpaid posted interest cleared prior to capital reduction). Salem · Clear accounts.`;
+      ? `Recorded under ${escapeHtml(termsCode)} (installments allocated chronologically, interest cleared prior to principal per installment). Coimbatore · Clear accounts.`
+      : `Recorded under ${escapeHtml(termsCode)} (unpaid posted interest cleared prior to capital reduction). Coimbatore · Clear accounts.`;
 
   return `<!doctype html>
 <html lang="en">
