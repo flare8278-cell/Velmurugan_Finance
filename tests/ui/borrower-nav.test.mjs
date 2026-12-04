@@ -109,4 +109,8 @@ test('styles.css contains mobile bottom nav and borrower view styling', () => {
   assert.match(css, /\.receipt-row-actions/, 'CSS must style receipt row actions');
   assert.match(css, /\.borrower-profile-card/, 'CSS must style borrower profile card');
   assert.match(css, /\.bottom-nav-item\.active/, 'CSS must style active bottom nav tab');
+  assert.match(css, /@media\s*\(max-width:\s*600px\)[\s\S]*?\.topbar-actions\s+\.date-label\s*\{\s*display:\s*none;/, 'CSS must hide date-label in topbar on <=600px screens');
+
+  const themeCss = readFileSync(resolve(root, 'src/paty-theme.css'), 'utf8');
+  assert.match(themeCss, /\.topbar\s*\{\s*background:\s*rgba\(16,\s*26,\s*38,\s*0\.96\)/, 'paty-theme.css must keep opaque 0.96 topbar background');
 });

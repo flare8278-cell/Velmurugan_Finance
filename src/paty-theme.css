@@ -52,7 +52,7 @@ html:root {
 :focus-visible { outline: 2px solid #64b5d6; outline-offset: 2px; }
 /* Keep secondary text gentle and readable against calm slate surfaces. */
 html:root { --text-muted: #a6b7c9; }
-.topbar { background: rgba(16, 26, 38, 0.88); color: var(--text); }
+.topbar { background: rgba(16, 26, 38, 0.96); color: var(--text); }
 .welcome-banner h2 em, .welcome-banner > span, .sidebar-note strong {
   color: #e0c389;
 }
