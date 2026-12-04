@@ -2632,6 +2632,18 @@ table, .stat strong, .amount, .money, .pill, .allocation strong, .loan-facts str
   color: #ffffff;
 }
 
+.split-field-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.split-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .repayment-breakdown {
   display: flex;
   flex-direction: column;

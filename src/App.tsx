@@ -58,6 +58,7 @@ import {
 import {
   getPaymentClientOptions,
   getPaymentSelectableLoans,
+  previewMonthlySplitPayment,
   resolveInitialPaymentSelection
 } from './paymentSelection';
 import {
@@ -183,6 +184,8 @@ export default function App() {
   const [vaultRow, setVaultRow] = useState<VaultRow | null>(null);
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentInterestAmount, setPaymentInterestAmount] = useState('');
+  const [paymentCapitalAmount, setPaymentCapitalAmount] = useState('');
   const [paymentClient, setPaymentClient] = useState('');
   const [paymentLoan, setPaymentLoan] = useState('');
   const [loanTermsMode, setLoanTermsMode] = useState<'monthly_remaining_v1' | 'installment_flat_v2'>('monthly_remaining_v1');
@@ -229,6 +232,18 @@ export default function App() {
     };
   }, []);
 
+  const clearPaymentAmounts = useCallback(() => {
+    setPaymentAmount('');
+    setPaymentInterestAmount('');
+    setPaymentCapitalAmount('');
+  }, []);
+
+  const clearPaymentDrafts = useCallback(() => {
+    setPaymentClient('');
+    setPaymentLoan('');
+    clearPaymentAmounts();
+  }, [clearPaymentAmounts]);
+
   const owner = profile?.role === 'owner';
   const canEnterWorkspace = Boolean(profile && (owner ? profile.verified : profile.active));
   canEnterWorkspaceRef.current = canEnterWorkspace;
@@ -251,16 +266,14 @@ export default function App() {
     setPurgeSafetyResult('');
     setChosenClient('');
     setChosenLoan('');
-    setPaymentClient('');
-    setPaymentLoan('');
-    setPaymentAmount('');
+    clearPaymentDrafts();
     setThread('');
     setLoadError('');
     setSearch('');
     if (typeof window !== 'undefined') {
       window.history.replaceState(DEFAULT_HISTORY_VIEW, '');
     }
-  }, []);
+  }, [clearPaymentDrafts]);
 
   const reload = useCallback(
     async (currentEpoch?: number) => {
@@ -556,15 +569,13 @@ export default function App() {
         if (!saving) {
           setModal(null);
           setActiveClient(null);
-          setPaymentClient('');
-          setPaymentLoan('');
-          setPaymentAmount('');
+          clearPaymentDrafts();
         }
       }
     };
     window.addEventListener('keydown', closeOnEsc);
     return () => window.removeEventListener('keydown', closeOnEsc);
-  }, [saving]);
+  }, [saving, clearPaymentDrafts]);
 
   function open(kind: Modal, client = '', loan = '') {
     setFormError('');
@@ -581,7 +592,7 @@ export default function App() {
     const initialPayment = resolveInitialPaymentSelection(data.loans, client, loan);
     setPaymentClient(initialPayment.clientId);
     setPaymentLoan(initialPayment.loanId);
-    setPaymentAmount('');
+    clearPaymentAmounts();
     requestId.current = crypto.randomUUID();
     setModal(kind);
   }
@@ -595,9 +606,7 @@ export default function App() {
   function close() {
     setModal(null);
     setActiveClient(null);
-    setPaymentClient('');
-    setPaymentLoan('');
-    setPaymentAmount('');
+    clearPaymentDrafts();
     setFormError('');
   }
 
@@ -694,16 +703,37 @@ export default function App() {
           notify('Loan saved to Supabase.');
         }
       } else if (modal === 'payment') {
-        const result = await rpc<Payment>('finance_record_payment', {
-          p_request: requestId.current,
-          p_loan: f.get('loan'),
-          p_amount: Number(f.get('amount')),
-          p_date: data.business_date || businessDate(),
-          p_method: f.get('method'),
-          p_reference: f.get('reference') || ''
-        });
-        setReceipt(result);
-        notify('Payment saved. Interest cleared before capital.');
+        if (selectedPaymentLoan && !selectedPaymentIsInstallment) {
+          if (monthlySplitPreview.validationError) {
+            throw Error(monthlySplitPreview.validationError);
+          }
+          const interestPaid = fromPaise(monthlySplitPreview.interestPaise);
+          const principalPaid = fromPaise(monthlySplitPreview.principalPaise);
+          const result = await rpc<Payment>('finance_record_monthly_split_payment', {
+            p_request: requestId.current,
+            p_loan: f.get('loan'),
+            p_interest_paid: interestPaid,
+            p_principal_paid: principalPaid,
+            p_date: data.business_date || businessDate(),
+            p_method: f.get('method'),
+            p_reference: f.get('reference') || ''
+          });
+          setReceipt(result);
+          notify(
+            `Payment saved (Interest ${money(interestPaid)}, Capital ${money(principalPaid)}).`
+          );
+        } else {
+          const result = await rpc<Payment>('finance_record_payment', {
+            p_request: requestId.current,
+            p_loan: f.get('loan'),
+            p_amount: Number(f.get('amount')),
+            p_date: data.business_date || businessDate(),
+            p_method: f.get('method'),
+            p_reference: f.get('reference') || ''
+          });
+          setReceipt(result);
+          notify('Payment saved. Interest cleared before capital.');
+        }
       } else if (modal === 'credentials') {
         if (!vaultKey)
           throw Error('Unlock the secret wallet before creating or resetting a password.');
@@ -773,9 +803,7 @@ export default function App() {
         notify('Question saved.');
       }
       setModal(null);
-      setPaymentClient('');
-      setPaymentLoan('');
-      setPaymentAmount('');
+      clearPaymentDrafts();
       await reload();
     } catch (e) {
       setFormError(errorMessage(e));
@@ -938,6 +966,11 @@ export default function App() {
   const selectedInstallmentPreview = selectedPaymentIsInstallment
     ? previewInstallmentPaymentAllocation(selectedPaymentInstallments, paymentAmount)
     : null;
+  const monthlySplitPreview = previewMonthlySplitPayment(
+    selectedPaymentLoan,
+    paymentInterestAmount,
+    paymentCapitalAmount
+  );
   const requestedPaymentPaise = Math.max(0, toPaise(paymentAmount));
   const availableInterestPaise = Math.max(
     0,
@@ -949,13 +982,10 @@ export default function App() {
   );
   const interestPortionPaise = selectedInstallmentPreview
     ? selectedInstallmentPreview.interestPaise
-    : Math.min(requestedPaymentPaise, availableInterestPaise);
+    : monthlySplitPreview.interestPaise;
   const capitalPortionPaise = selectedInstallmentPreview
     ? selectedInstallmentPreview.principalPaise
-    : Math.min(
-        availablePrincipalPaise,
-        Math.max(0, requestedPaymentPaise - interestPortionPaise)
-      );
+    : Math.min(availablePrincipalPaise, monthlySplitPreview.principalPaise);
   const interestPortion = fromPaise(interestPortionPaise);
   const capitalPortion = fromPaise(capitalPortionPaise);
   const selectedPaymentMax = selectedPaymentLoan
@@ -3007,7 +3037,7 @@ export default function App() {
                           nextClient
                         );
                         setPaymentLoan(nextLoans[0]?.id || '');
-                        setPaymentAmount('');
+                        clearPaymentAmounts();
                       }}
                     >
                       <option value="">All clients</option>
@@ -3028,6 +3058,8 @@ export default function App() {
                       onChange={e => {
                         setPaymentLoan(e.target.value);
                         setPaymentAmount('');
+                        setPaymentInterestAmount('');
+                        setPaymentCapitalAmount('');
                       }}
                       required
                     >
@@ -3057,26 +3089,129 @@ export default function App() {
                     </p>
                   )}
 
-                  <label htmlFor="payment-modal-amount-input">
-                    Amount received (₹)
-                    <input
-                      id="payment-modal-amount-input"
-                      name="amount"
-                      type="number"
-                      required
-                      min="0.01"
-                      max={
-                        selectedPaymentLoan
-                          ? Math.min(100000000, selectedPaymentMax)
-                          : 100000000
-                      }
-                      step="0.01"
-                      disabled={!visiblePaymentLoans.length}
-                      value={paymentAmount}
-                      onChange={e => setPaymentAmount(e.target.value)}
-                      placeholder="Enter repayment amount"
-                    />
-                  </label>
+                  {!selectedPaymentLoan || selectedPaymentIsInstallment ? (
+                    <label htmlFor="payment-modal-amount-input">
+                      Amount received (₹)
+                      <input
+                        id="payment-modal-amount-input"
+                        name="amount"
+                        type="number"
+                        required
+                        min="0.01"
+                        max={
+                          selectedPaymentLoan
+                            ? Math.min(100000000, selectedPaymentMax)
+                            : 100000000
+                        }
+                        step="0.01"
+                        disabled={!visiblePaymentLoans.length}
+                        value={paymentAmount}
+                        onChange={e => setPaymentAmount(e.target.value)}
+                        placeholder="Enter repayment amount"
+                      />
+                    </label>
+                  ) : (
+                    (() => {
+                      const estInterestPaise =
+                        estimateMonthlyInterestPaise(selectedPaymentLoan);
+                      const postedInterestValue = fromPaise(availableInterestPaise);
+                      const estInterestValue = fromPaise(estInterestPaise);
+                      const remainingPrincipalValue = fromPaise(availablePrincipalPaise);
+                      return (
+                        <div className="fields">
+                          <div className="split-field-col">
+                            <label htmlFor="payment-modal-interest-input">
+                              Interest category (₹)
+                              <input
+                                id="payment-modal-interest-input"
+                                name="interest_amount"
+                                type="number"
+                                min="0"
+                                max="100000000"
+                                step="0.01"
+                                value={paymentInterestAmount}
+                                onChange={e => setPaymentInterestAmount(e.target.value)}
+                                placeholder="0.00"
+                              />
+                            </label>
+                            <div className="split-quick-row">
+                              {availableInterestPaise > 0 ? (
+                                <button
+                                  type="button"
+                                  className="quick-fill-btn"
+                                  onClick={() =>
+                                    setPaymentInterestAmount(String(postedInterestValue))
+                                  }
+                                >
+                                  Posted due: {money(postedInterestValue)}
+                                </button>
+                              ) : (
+                                estInterestPaise > 0 && (
+                                  <button
+                                    type="button"
+                                    className="quick-fill-btn"
+                                    onClick={() =>
+                                      setPaymentInterestAmount(String(estInterestValue))
+                                    }
+                                  >
+                                    Cycle est.: {money(estInterestValue)}
+                                  </button>
+                                )
+                              )}
+                              {monthlySplitPreview.interestPaise > 0 && (
+                                <button
+                                  type="button"
+                                  className="quick-fill-btn"
+                                  onClick={() => setPaymentInterestAmount('')}
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="split-field-col">
+                            <label htmlFor="payment-modal-capital-input">
+                              Capital category (₹)
+                              <input
+                                id="payment-modal-capital-input"
+                                name="capital_amount"
+                                type="number"
+                                min="0"
+                                max={Math.min(100000000, remainingPrincipalValue)}
+                                step="0.01"
+                                value={paymentCapitalAmount}
+                                onChange={e => setPaymentCapitalAmount(e.target.value)}
+                                placeholder="0.00"
+                              />
+                            </label>
+                            <div className="split-quick-row">
+                              {availablePrincipalPaise > 0 && (
+                                <button
+                                  type="button"
+                                  className="quick-fill-btn"
+                                  onClick={() =>
+                                    setPaymentCapitalAmount(String(remainingPrincipalValue))
+                                  }
+                                >
+                                  Full capital: {money(remainingPrincipalValue)}
+                                </button>
+                              )}
+                              {monthlySplitPreview.principalPaise > 0 && (
+                                <button
+                                  type="button"
+                                  className="quick-fill-btn"
+                                  onClick={() => setPaymentCapitalAmount('')}
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  )}
 
                   {selectedPaymentLoan &&
                     (() => {
@@ -3094,13 +3229,16 @@ export default function App() {
                       const dueNowAmount = instLedger
                         ? fromPaise(instLedger.dueNowPaise)
                         : 0;
+                      const monthlyCycleEstPaise = !selectedPaymentIsInstallment
+                        ? estimateMonthlyInterestPaise(selectedPaymentLoan)
+                        : 0;
                       return (
                         <div className="repayment-calculator" aria-live="polite">
                           <div className="repayment-calc-head">
                             <span>
                               {selectedPaymentIsInstallment
                                 ? 'Installment Allocation Preview'
-                                : 'Interest-First Allocation Preview'}
+                                : 'Interest & Capital Split Preview'}
                             </span>
                             <div className="repayment-quick-buttons">
                               {selectedPaymentIsInstallment ? (
@@ -3136,30 +3274,24 @@ export default function App() {
                                   </button>
                                 </>
                               ) : (
-                                <>
-                                  {Number(selectedPaymentLoan.balance.interest) > 0 && (
-                                    <button
-                                      type="button"
-                                      className="quick-fill-btn"
-                                      onClick={() =>
-                                        setPaymentAmount(
-                                          String(selectedPaymentLoan.balance.interest)
-                                        )
-                                      }
-                                    >
-                                      Interest: {money(selectedPaymentLoan.balance.interest)}
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="quick-fill-btn"
-                                    onClick={() =>
-                                      setPaymentAmount(String(selectedPaymentLoan.balance.total))
-                                    }
-                                  >
-                                    Full Balance: {money(selectedPaymentLoan.balance.total)}
-                                  </button>
-                                </>
+                                <button
+                                  type="button"
+                                  className="quick-fill-btn"
+                                  onClick={() => {
+                                    setPaymentInterestAmount(
+                                      availableInterestPaise > 0
+                                        ? String(fromPaise(availableInterestPaise))
+                                        : ''
+                                    );
+                                    setPaymentCapitalAmount(
+                                      availablePrincipalPaise > 0
+                                        ? String(fromPaise(availablePrincipalPaise))
+                                        : ''
+                                    );
+                                  }}
+                                >
+                                  Settle all due: {money(selectedPaymentMax)}
+                                </button>
                               )}
                             </div>
                           </div>
@@ -3168,7 +3300,7 @@ export default function App() {
                               <span>
                                 {selectedPaymentIsInstallment
                                   ? 'Full Remaining Schedule'
-                                  : 'Outstanding Balance'}
+                                  : 'Total Posted Due'}
                               </span>
                               <strong>{money(selectedPaymentMax)}</strong>
                             </div>
@@ -3176,12 +3308,33 @@ export default function App() {
                               <small>
                                 {selectedPaymentIsInstallment
                                   ? '• Due / Overdue Interest'
-                                  : '• Accrued Interest Due'}
+                                  : '• Posted Unpaid Interest Due'}
                               </small>
                               <span className="money">
                                 {money(selectedPaymentLoan.balance.interest)}
                               </span>
                             </div>
+                            {!selectedPaymentIsInstallment &&
+                              availableInterestPaise === 0 &&
+                              monthlyCycleEstPaise > 0 && (
+                                <div className="repayment-row">
+                                  <small>
+                                    • Upcoming Interest Est. ({date(selectedPaymentLoan.next_due_on)})
+                                  </small>
+                                  <span className="money">
+                                    {money(fromPaise(monthlyCycleEstPaise))}
+                                  </span>
+                                </div>
+                              )}
+                            {!selectedPaymentIsInstallment &&
+                              Number(selectedPaymentLoan.balance.advance_interest || 0) > 0 && (
+                                <div className="repayment-row">
+                                  <small>• Advance Interest Already Credited</small>
+                                  <span className="money">
+                                    {money(selectedPaymentLoan.balance.advance_interest || 0)}
+                                  </span>
+                                </div>
+                              )}
                             <div className="repayment-row">
                               <small>• Remaining Capital</small>
                               <span className="money">
@@ -3189,21 +3342,41 @@ export default function App() {
                               </span>
                             </div>
                             <div className="repayment-row highlight">
-                              <span>Payment Breakdown:</span>
+                              <span>
+                                {selectedPaymentIsInstallment
+                                  ? 'Payment Breakdown:'
+                                  : 'Receipt Summary:'}
+                              </span>
                               <span />
                             </div>
                             <div className="repayment-row">
-                              <span>1. Interest Cleared (first):</span>
+                              <span>
+                                {selectedPaymentIsInstallment
+                                  ? '1. Interest Cleared (first):'
+                                  : '1. Interest Category:'}
+                              </span>
                               <strong style={{color: 'var(--gold-text)'}}>
                                 {money(interestPortion)}
                               </strong>
                             </div>
                             <div className="repayment-row">
-                              <span>2. Capital Reduced:</span>
+                              <span>
+                                {selectedPaymentIsInstallment
+                                  ? '2. Capital Reduced:'
+                                  : '2. Capital Category:'}
+                              </span>
                               <strong style={{color: 'var(--teal-text)'}}>
                                 {money(capitalPortion)}
                               </strong>
                             </div>
+                            {!selectedPaymentIsInstallment && (
+                              <div className="repayment-row">
+                                <span>Total Receipt Amount:</span>
+                                <strong style={{color: '#f0f6fc'}}>
+                                  {money(fromPaise(monthlySplitPreview.totalPaise))}
+                                </strong>
+                              </div>
+                            )}
                             <div className="repayment-row highlight">
                               <span>New Remaining Principal:</span>
                               <strong style={{color: '#f0f6fc'}}>
@@ -3218,6 +3391,16 @@ export default function App() {
                                 )}
                               </strong>
                             </div>
+                            {!selectedPaymentIsInstallment && (
+                              <div className="repayment-row">
+                                <small>• Posted Interest Remaining After Receipt</small>
+                                <span className="money">
+                                  {money(
+                                    fromPaise(monthlySplitPreview.remainingPostedInterestPaise)
+                                  )}
+                                </span>
+                              </div>
+                            )}
                           </div>
                           {selectedInstallmentPreview &&
                             selectedInstallmentPreview.allocations.length > 0 && (
@@ -3236,6 +3419,22 @@ export default function App() {
                                 ))}
                               </div>
                             )}
+                          {!selectedPaymentIsInstallment &&
+                            monthlySplitPreview.capitalExceedsRemaining && (
+                              <p className="repayment-note" style={{color: '#fca5a5'}}>
+                                Capital entered exceeds remaining principal (
+                                {money(selectedPaymentLoan.balance.principal)}).
+                              </p>
+                            )}
+                          {!selectedPaymentIsInstallment &&
+                            monthlySplitPreview.advanceInterestPaise > 0 && (
+                              <p className="repayment-note" style={{color: '#95c9df'}}>
+                                Includes{' '}
+                                {money(fromPaise(monthlySplitPreview.advanceInterestPaise))}{' '}
+                                pre-posting / advance interest credited toward the next monthly
+                                due charge.
+                              </p>
+                            )}
                           <p className="repayment-note">
                             {selectedPaymentIsInstallment ? (
                               <>
@@ -3248,8 +3447,9 @@ export default function App() {
                               </>
                             ) : (
                               <>
-                                Conforms to <code>monthly_remaining_v1</code>. Every payment clears
-                                accrued interest before reducing outstanding principal.
+                                Custom <code>monthly_remaining_v1</code> category split. Enter
+                                Interest, Capital, or both based on what is due; any unpaid posted
+                                interest stays separate from remaining capital.
                               </>
                             )}
                           </p>

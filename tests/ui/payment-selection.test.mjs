@@ -7,6 +7,7 @@ import {
   getPaymentClientOptions,
   getPaymentSelectableLoans,
   isLoanPayable,
+  previewMonthlySplitPayment,
   resolveInitialPaymentSelection
 } from '../../src/paymentSelection.ts';
 
@@ -235,4 +236,57 @@ test('App.tsx wires client-scoped loan filtering into the Get money modal', () =
     /id="payment-modal-loan-select"[\s\S]*?visiblePaymentLoans\.map\(/,
     'Loan dropdown in Get money modal must render only visiblePaymentLoans'
   );
+});
+
+test('previewMonthlySplitPayment computes independent Interest and Capital allocation and validation in exact paise', () => {
+  const monthlyLoan = {
+    balance: { principal: 50000, interest: 2500, total: 52500 }
+  };
+
+  // Capital-only even when posted interest is due: keeps ₹2,500 posted interest separate
+  const capitalOnly = previewMonthlySplitPayment(monthlyLoan, '', '10000');
+  assert.equal(capitalOnly.interestPaise, 0);
+  assert.equal(capitalOnly.principalPaise, 1000000);
+  assert.equal(capitalOnly.totalPaise, 1000000);
+  assert.equal(capitalOnly.newRemainingPrincipalPaise, 4000000);
+  assert.equal(capitalOnly.remainingPostedInterestPaise, 250000);
+  assert.equal(capitalOnly.advanceInterestPaise, 0);
+  assert.equal(capitalOnly.validationError, '');
+
+  // Interest-only payment
+  const interestOnly = previewMonthlySplitPayment(monthlyLoan, '2500', '0');
+  assert.equal(interestOnly.interestPaise, 250000);
+  assert.equal(interestOnly.principalPaise, 0);
+  assert.equal(interestOnly.newRemainingPrincipalPaise, 5000000);
+  assert.equal(interestOnly.remainingPostedInterestPaise, 0);
+  assert.equal(interestOnly.validationError, '');
+
+  // Pre-posting advance/early interest + full capital settlement
+  const prePostSettlement = previewMonthlySplitPayment(
+    { balance: { principal: 50000, interest: 0, total: 50000 } },
+    '2500.50',
+    '50000'
+  );
+  assert.equal(prePostSettlement.totalPaise, 5250050);
+  assert.equal(prePostSettlement.newRemainingPrincipalPaise, 0);
+  assert.equal(prePostSettlement.advanceInterestPaise, 250050);
+  assert.equal(prePostSettlement.validationError, '');
+
+  // Rejects Capital above remaining principal, empty both-zero submission, and negative/bad decimals
+  const overCap = previewMonthlySplitPayment(monthlyLoan, '0', '50001');
+  assert.equal(overCap.capitalExceedsRemaining, true);
+  assert.match(overCap.validationError, /exceeds remaining principal/i);
+
+  const emptyBoth = previewMonthlySplitPayment(monthlyLoan, '', '');
+  assert.match(emptyBoth.validationError, /at least/i);
+
+  const badDecimals = previewMonthlySplitPayment(monthlyLoan, '10.125', '0');
+  assert.match(badDecimals.validationError, /at most two decimals/i);
+});
+
+test('App.tsx renders two separate Interest and Capital category boxes for monthly loans and calls split RPC', () => {
+  const appCode = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
+  assert.match(appCode, /id="payment-modal-interest-input"/);
+  assert.match(appCode, /id="payment-modal-capital-input"/);
+  assert.match(appCode, /finance_record_monthly_split_payment/);
 });

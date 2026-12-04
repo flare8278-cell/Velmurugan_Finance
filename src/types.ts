@@ -60,6 +60,7 @@ export type Loan = {
     total: number;
     scheduled_interest?: number;
     max_payment?: number;
+    advance_interest?: number;
     due_principal?: number;
     due_total?: number;
     overdue_count?: number;
