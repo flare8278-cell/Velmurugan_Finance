@@ -12,10 +12,11 @@ const gmail=gmailUser&&gmailPassword?nodemailer.createTransport({
  connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000,
 }):null;
 const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
-const allowed=new Set((Deno.env.get('ALLOWED_ORIGINS')||'https://velmurugan-finance.flare8278.workers.dev,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173').split(','));
+const allowed=new Set((Deno.env.get('ALLOWED_ORIGINS')||'https://velmurugan-finance.flare8278.workers.dev,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173').split(',').map(s=>s.trim()).filter(Boolean));
 const hex=(bytes:ArrayBuffer)=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 const hash=async(value:string)=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
 const isUuid=(value:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const decodeJwtPayload=(jwt:string)=>{const part=jwt.split('.')[1];if(!part)throw new Error('Missing JWT payload');const padded=part.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(part.length/4)*4,'=');return JSON.parse(atob(padded))};
 class ApiError extends Error{constructor(message:string,public status=400){super(message)}}
 function text(value:unknown,max=200){if(typeof value!=='string'||value.length>max)throw new ApiError('Invalid text input');return value.trim()}
 function password(value:unknown){if(typeof value!=='string'||value.length<12||value.length>128)throw new ApiError('Use a password of 12–128 characters');return value}
@@ -34,7 +35,7 @@ async function identity(req:Request){
  if(!token)throw new ApiError('Sign in required',401);
  const {data,error}=await admin.auth.getUser(token);
  if(error||!data.user)throw new ApiError('Session expired. Sign in again.',401);
- let claims;try{claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))}catch{throw new ApiError('Invalid session',401)}
+ let claims;try{claims=decodeJwtPayload(token)}catch{throw new ApiError('Invalid session',401)}
  const session=claims.session_id;if(typeof session!=='string'||!isUuid(session))throw new ApiError('Invalid session',401);
  const ctx=await rpc('finance_service_context',{p_user:data.user.id,p_session:session});
  if(!ctx?.active||!ctx.session_live||(ctx.role==='client'&&!ctx.client_active))throw new ApiError('Account disabled or not linked',403);
@@ -71,7 +72,7 @@ Deno.serve(async req=>{
    if(action==='owner-login'){
     email=text(body.email).toLowerCase();await limit('owner-login:'+email,10,900);
    }else{
-    const code=text(body.customer_id,30).toUpperCase();await limit('client-login:'+code,10,900);
+    const code=text(body.customer_id,50).toUpperCase();await limit('client-login:'+code,10,900);
     if(!/^[A-Z0-9-]{3,30}$/.test(code))throw new ApiError('Invalid login details',401);
     const mapped=await rpc('finance_service_client_identity',{p_code:code});
     if(!mapped?.email){await new Promise(r=>setTimeout(r,300));throw new ApiError('Invalid login details',401)}
@@ -116,7 +117,7 @@ Deno.serve(async req=>{
   if(action==='verify-code'){
    const i=await identity(req);if(i.ctx.role!=='owner')throw new ApiError('Owner account required',403);
    await limit('verify-code:'+i.user.id,15,900);
-   const id=text(body.challenge_id,50),code=text(body.code,6);
+   const id=text(body.challenge_id,60),code=text(body.code,20);
    if(!isUuid(id))throw new ApiError('Invalid verification challenge',400);
    if(!/^\d{6}$/.test(code))throw new ApiError('Enter the six-digit code');
    const verify=body.trusted_device===true?'finance_service_verify_trusted_code':'finance_service_verify_code';

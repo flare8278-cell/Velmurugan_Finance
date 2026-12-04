@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState, type FormEvent} from 'react';
-import {api, date, rpc} from './api';
+import {api, broadcastWorkspaceChange, date, rpc, rpcRead} from './api';
 import {ErrorText} from './Auth';
 import type {Profile} from './types';
 
@@ -38,7 +38,7 @@ export function AdministratorPanel({
     setFinancersLoading(true);
     setListError('');
     try {
-      const rows = await rpc<FinancerAccount[]>('finance_list_financers');
+      const rows = await rpcRead<FinancerAccount[]>('finance_list_financers');
       setFinancers(Array.isArray(rows) ? rows : []);
     } catch (cause) {
       setListError(cause instanceof Error ? cause.message : 'Unable to load financer access list.');
@@ -90,6 +90,7 @@ export function AdministratorPanel({
           ? `Revoked access for ${account.email} and terminated active sessions.`
           : `Restored financer access for ${account.email}.`
       );
+      broadcastWorkspaceChange();
       await loadFinancers();
     } catch (cause) {
       setListError(cause instanceof Error ? cause.message : 'Unable to update access.');

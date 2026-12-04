@@ -3,7 +3,26 @@ import type {FormEvent, ReactNode} from 'react';
 import {Login, VerifyEmail, ErrorText} from './Auth';
 import {AdministratorPanel} from './AdministratorPanel';
 import {ClientContactForm} from './ClientContactForm';
-import {api, businessDate, date, logout, money, rpc, supabase} from './api';
+import {
+  api,
+  broadcastWorkspaceChange,
+  businessDate,
+  clearOtpChallenge,
+  date,
+  ensureFreshSession,
+  getSessionStorageScope,
+  hasStoredAuthSession,
+  isAuthRejectionError,
+  isTransientNetworkError,
+  logout,
+  money,
+  readSessionIdentity,
+  rpc,
+  rpcRead,
+  runWithAuthRetry,
+  subscribeWorkspaceChanges,
+  supabase
+} from './api';
 import {VaultPanel, download} from './VaultPanel';
 import {decryptWalletRecord, encryptWalletRecord} from './vault';
 import {
@@ -169,6 +188,8 @@ export default function App() {
   const [data, setData] = useState<Workspace>(empty);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline' | 'error'>('idle');
+  const [syncNotice, setSyncNotice] = useState('');
   const [mobile, setMobile] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
   const [activeClient, setActiveClient] = useState<Client | null>(null);
@@ -212,10 +233,20 @@ export default function App() {
   const requestId = useRef(crypto.randomUUID());
   const authEpoch = useRef(0);
   const profileRef = useRef<Profile | null>(null);
+  const identityKeyRef = useRef('');
+  const hasLoadedWorkspaceRef = useRef(false);
+  const syncPromiseRef = useRef<Promise<void> | null>(null);
+  const syncRerunRequestedRef = useRef(false);
+  const profilePromiseRef = useRef<Promise<void> | null>(null);
+  const lastSyncedAtRef = useRef(0);
+  const savingRef = useRef(false);
+  const sessionPresentRef = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const historySyncedRef = useRef(false);
   const applyingPopstateRef = useRef<AppHistoryView | null>(null);
   const canEnterWorkspaceRef = useRef(false);
+  savingRef.current = saving;
+  sessionPresentRef.current = sessionPresent;
 
   const notify = (message: string) => {
     setToast(message);
@@ -252,6 +283,10 @@ export default function App() {
     authEpoch.current++;
     historySyncedRef.current = false;
     applyingPopstateRef.current = null;
+    hasLoadedWorkspaceRef.current = false;
+    lastSyncedAtRef.current = 0;
+    syncRerunRequestedRef.current = false;
+    syncPromiseRef.current = null;
     setData(empty);
     setPage('overview');
     setVaultKey(null);
@@ -269,6 +304,8 @@ export default function App() {
     clearPaymentDrafts();
     setThread('');
     setLoadError('');
+    setSyncStatus('idle');
+    setSyncNotice('');
     setSearch('');
     if (typeof window !== 'undefined') {
       window.history.replaceState(DEFAULT_HISTORY_VIEW, '');
@@ -276,88 +313,279 @@ export default function App() {
   }, [clearPaymentDrafts]);
 
   const reload = useCallback(
-    async (currentEpoch?: number) => {
-      const epoch = currentEpoch ?? authEpoch.current;
-      setLoading(true);
-      setLoadError('');
-      try {
-        const p = await rpc<Profile>('finance_session_info');
-        if (epoch !== authEpoch.current) return;
-        setProfile(p);
-        profileRef.current = p;
-        if (p.role === 'owner' && !p.verified) {
-          resetPrivate();
-          return;
-        }
-        if (p.role === 'client' && !p.active) {
-          resetPrivate();
-          return;
-        }
-        const result = await rpc<Workspace>('finance_get_workspace');
-        if (epoch !== authEpoch.current) return;
-        setData(result);
-        if (p.role === 'owner') {
-          const r = await supabase
-            .from('finance_vault_metadata')
-            .select('owner_id,envelope,updated_at')
-            .maybeSingle();
-          if (r.error) throw Error(r.error.message);
-          if (epoch === authEpoch.current) {
-            setVaultRow(r.data as VaultRow | null);
+    async (options?: {
+      force?: boolean;
+      background?: boolean;
+      preloadedProfile?: Profile;
+      expectedEpoch?: number;
+    }): Promise<void> => {
+      const force = options?.force ?? true;
+      const background = options?.background ?? false;
+      const expectedEpoch = options?.expectedEpoch ?? authEpoch.current;
+      if (expectedEpoch !== authEpoch.current) return;
+
+      if (!force && background && hasLoadedWorkspaceRef.current && Date.now() - lastSyncedAtRef.current < 8000) {
+        return;
+      }
+
+      if (syncPromiseRef.current) {
+        if (!force) return syncPromiseRef.current;
+        syncRerunRequestedRef.current = true;
+        try {
+          await syncPromiseRef.current;
+        } catch {}
+        if (expectedEpoch !== authEpoch.current) return;
+        return reload({force: false, background, expectedEpoch});
+      }
+
+      const task = (async () => {
+        do {
+          syncRerunRequestedRef.current = false;
+          const runEpoch = authEpoch.current;
+          if (!background || !hasLoadedWorkspaceRef.current) {
+            setLoading(true);
+            setLoadError('');
           }
-        }
-      } catch (e) {
-        if (epoch === authEpoch.current) {
-          setData(empty);
-          setVaultKey(null);
-          setLoadError(errorMessage(e));
-        }
+          setSyncStatus('syncing');
+          if (!background) setSyncNotice('');
+
+          try {
+            const p =
+              options?.preloadedProfile ?? (await rpcRead<Profile>('finance_session_info'));
+            options = options ? {...options, preloadedProfile: undefined} : undefined;
+            if (runEpoch !== authEpoch.current) return;
+            setProfile(p);
+            profileRef.current = p;
+
+            if ((p.role === 'owner' && !p.verified) || (p.role === 'client' && !p.active)) {
+              setData(empty);
+              hasLoadedWorkspaceRef.current = false;
+              setVaultKey(null);
+              setVaultRow(null);
+              setSyncStatus('idle');
+              return;
+            }
+
+            const vaultFetch =
+              p.role === 'owner'
+                ? runWithAuthRetry<VaultRow | null>(async () => {
+                    const r = await supabase
+                      .from('finance_vault_metadata')
+                      .select('owner_id,envelope,updated_at')
+                      .maybeSingle();
+                    return {
+                      data: (r.data as VaultRow | null) ?? null,
+                      error: r.error
+                        ? {message: r.error.message, code: r.error.code, status: r.status}
+                        : null
+                    };
+                  }, true)
+                : Promise.resolve(null);
+
+            const [result, meta] = await Promise.all([
+              rpcRead<Workspace>('finance_get_workspace'),
+              vaultFetch
+            ]);
+            if (runEpoch !== authEpoch.current) return;
+
+            setData(result);
+            hasLoadedWorkspaceRef.current = true;
+            lastSyncedAtRef.current = Date.now();
+            setLoadError('');
+            setSyncStatus('synced');
+            setSyncNotice('');
+            if (p.role === 'owner') {
+              setVaultRow(meta as VaultRow | null);
+            }
+          } catch (e) {
+            if (runEpoch !== authEpoch.current) return;
+            if (isAuthRejectionError(e)) {
+              setData(empty);
+              hasLoadedWorkspaceRef.current = false;
+              setVaultKey(null);
+              setSyncStatus('error');
+              setLoadError(errorMessage(e));
+              const nextRefresh = async () => {
+                const {session} = await ensureFreshSession(true);
+                if (!session) {
+                  setSessionPresent(false);
+                  setProfile(null);
+                  profileRef.current = null;
+                  identityKeyRef.current = '';
+                  resetPrivate();
+                  return;
+                }
+                try {
+                  const nextProfile = await rpcRead<Profile>('finance_session_info');
+                  setProfile(nextProfile);
+                  profileRef.current = nextProfile;
+                } catch {}
+              };
+              void nextRefresh();
+              return;
+            }
+
+            const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            const msg = offline
+              ? 'You appear to be offline.'
+              : errorMessage(e);
+            setSyncStatus(offline ? 'offline' : 'error');
+            setSyncNotice(msg);
+
+            // Preserve last synced records and wallet key if data is already loaded on screen
+            if (!hasLoadedWorkspaceRef.current) {
+              setData(empty);
+              setVaultKey(null);
+              setLoadError(msg);
+            } else {
+              setLoadError('');
+            }
+          } finally {
+            if (runEpoch === authEpoch.current) {
+              setLoading(false);
+            }
+          }
+        } while (syncRerunRequestedRef.current && expectedEpoch === authEpoch.current);
+      })();
+
+      syncPromiseRef.current = task;
+      try {
+        await task;
       } finally {
-        if (epoch === authEpoch.current) setLoading(false);
+        if (syncPromiseRef.current === task) {
+          syncPromiseRef.current = null;
+        }
       }
     },
     [resetPrivate]
   );
 
-  const refreshProfile = useCallback(async () => {
-    const epoch = ++authEpoch.current;
-    const {
-      data: {session}
-    } = await supabase.auth.getSession();
-    if (epoch !== authEpoch.current) return;
-    setSessionPresent(Boolean(session));
-    setProfileError('');
-    if (!session) {
-      setProfile(null);
-      profileRef.current = null;
-      resetPrivate();
-      setInitial(false);
-      return;
-    }
-    try {
-      const p = await rpc<Profile>('finance_session_info');
-      if (epoch !== authEpoch.current) return;
-      setProfile(p);
-      profileRef.current = p;
-      if (p.role === 'client' || p.verified) {
-        await reload(epoch);
+  const refreshProfile = useCallback(
+    async (options?: {force?: boolean}) => {
+      const force = options?.force ?? false;
+      if (profilePromiseRef.current && !force) {
+        return profilePromiseRef.current;
       }
-    } catch (e) {
-      if (epoch !== authEpoch.current) return;
-      setProfile(null);
-      profileRef.current = null;
-      resetPrivate();
-      setProfileError(errorMessage(e));
-      setInitial(false);
-    } finally {
-      if (epoch === authEpoch.current) {
-        setInitial(false);
+
+      const task = (async () => {
+        const startEpoch = authEpoch.current;
+        let resolvedSession = false;
+        try {
+          const {session, error: sessionError} = await ensureFreshSession(false);
+          if (startEpoch !== authEpoch.current) return;
+
+          if (!session) {
+            const storedExists = hasStoredAuthSession();
+            if (storedExists && sessionError && isTransientNetworkError(sessionError)) {
+              setSessionPresent(true);
+              if (profileRef.current && hasLoadedWorkspaceRef.current) {
+                setSyncStatus(
+                  typeof navigator !== 'undefined' && navigator.onLine === false
+                    ? 'offline'
+                    : 'error'
+                );
+                setSyncNotice('Connection lost. Retrying session sync automatically.');
+              } else {
+                setProfileError(
+                  'Unable to reach server to restore your session. Check your connection and try again.'
+                );
+              }
+              return;
+            }
+
+            setSessionPresent(false);
+            setProfile(null);
+            profileRef.current = null;
+            identityKeyRef.current = '';
+            setProfileError('');
+            resetPrivate();
+            return;
+          }
+
+          resolvedSession = true;
+          const ident = readSessionIdentity(session);
+          const nextIdentityKey = ident ? `${ident.userId}:${ident.sessionId}` : '';
+
+          if (
+            !force &&
+            profileRef.current &&
+            nextIdentityKey &&
+            identityKeyRef.current === nextIdentityKey &&
+            (profileRef.current.role === 'client'
+              ? profileRef.current.active
+              : profileRef.current.verified)
+          ) {
+            setSessionPresent(true);
+            setProfileError('');
+            await reload({force: false, background: true, expectedEpoch: authEpoch.current});
+            return;
+          }
+
+          const epoch = ++authEpoch.current;
+          setSessionPresent(true);
+          setProfileError('');
+
+          const p = await rpcRead<Profile>('finance_session_info');
+          if (epoch !== authEpoch.current) return;
+
+          identityKeyRef.current = nextIdentityKey;
+          setProfile(p);
+          profileRef.current = p;
+
+          if (p.role === 'owner' && p.verified) {
+            clearOtpChallenge();
+          }
+
+          if (p.role === 'client' ? p.active : p.verified) {
+            await reload({force: true, preloadedProfile: p, expectedEpoch: epoch});
+          } else {
+            hasLoadedWorkspaceRef.current = false;
+            setData(empty);
+            setVaultKey(null);
+            setVaultRow(null);
+          }
+        } catch (e) {
+          const transient = isTransientNetworkError(e);
+          if (profileRef.current && !isAuthRejectionError(e) && transient) {
+            setSyncStatus(
+              typeof navigator !== 'undefined' && navigator.onLine === false
+                ? 'offline'
+                : 'error'
+            );
+            setSyncNotice(errorMessage(e));
+            return;
+          }
+          if (!resolvedSession && hasStoredAuthSession() && transient) {
+            setSessionPresent(true);
+            setProfileError(errorMessage(e));
+            return;
+          }
+          setProfile(null);
+          profileRef.current = null;
+          identityKeyRef.current = '';
+          resetPrivate();
+          setProfileError(errorMessage(e));
+        } finally {
+          setInitial(false);
+        }
+      })();
+
+      profilePromiseRef.current = task;
+      try {
+        await task;
+      } finally {
+        if (profilePromiseRef.current === task) {
+          profilePromiseRef.current = null;
+        }
       }
-    }
-  }, [reload, resetPrivate]);
+    },
+    [reload, resetPrivate]
+  );
 
   const signOut = useCallback(async () => {
     authEpoch.current++;
+    identityKeyRef.current = '';
+    profilePromiseRef.current = null;
     resetPrivate();
     setProfile(null);
     profileRef.current = null;
@@ -367,12 +595,21 @@ export default function App() {
   }, [resetPrivate]);
 
   useEffect(() => {
-    void refreshProfile();
+    void refreshProfile({force: true});
     const {
       data: {subscription}
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session) {
+        // Guard against an unrelated sessionStorage tab signing out via BroadcastChannel
+        if (getSessionStorageScope() === 'session' && hasStoredAuthSession()) {
+          setTimeout(() => {
+            void refreshProfile();
+          }, 0);
+          return;
+        }
         authEpoch.current++;
+        identityKeyRef.current = '';
+        profilePromiseRef.current = null;
         resetPrivate();
         setProfile(null);
         profileRef.current = null;
@@ -380,8 +617,7 @@ export default function App() {
         setProfileError('');
         setInitial(false);
       } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        setSessionPresent(true);
-        // Defer async work to avoid blocking Supabase's auth event dispatcher
+        // Defer async work cleanly and re-validate against this tab's own storage
         setTimeout(() => {
           void refreshProfile();
         }, 0);
@@ -544,11 +780,8 @@ export default function App() {
           setVaultKey(null);
           notify('Secret wallet locked for privacy.');
         }
-      } else if (
-        profileRef.current &&
-        (profileRef.current.role === 'client' || profileRef.current.verified)
-      ) {
-        void reload();
+      } else if (canEnterWorkspaceRef.current) {
+        void reload({force: false, background: true});
       }
     };
     for (const event of ['pointerdown', 'keydown']) window.addEventListener(event, activity);
@@ -561,6 +794,60 @@ export default function App() {
       document.removeEventListener('visibilitychange', visible);
     };
   }, [vaultKey, reload]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (canEnterWorkspaceRef.current && !document.hidden) {
+        void reload({force: false, background: true});
+      }
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && canEnterWorkspaceRef.current) {
+        void reload({force: true, background: true});
+      }
+    };
+    const onOnline = () => {
+      if (!profileRef.current && sessionPresentRef.current) {
+        void refreshProfile({force: true});
+      } else if (canEnterWorkspaceRef.current) {
+        void reload({force: true, background: true});
+      }
+    };
+    const onOffline = () => {
+      if (canEnterWorkspaceRef.current) {
+        setSyncStatus('offline');
+        setSyncNotice('You are offline. Changes will sync when reconnected.');
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    const unsubscribeBroadcast = subscribeWorkspaceChanges(() => {
+      if (canEnterWorkspaceRef.current) {
+        void reload({force: true, background: true});
+      }
+    });
+    const autoSyncTimer = setInterval(() => {
+      if (
+        canEnterWorkspaceRef.current &&
+        !document.hidden &&
+        !savingRef.current &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+        Date.now() - lastSyncedAtRef.current >= 25_000
+      ) {
+        void reload({force: false, background: true});
+      }
+    }, 30_000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      unsubscribeBroadcast();
+      clearInterval(autoSyncTimer);
+    };
+  }, [reload, refreshProfile]);
 
   useEffect(() => {
     const closeOnEsc = (e: KeyboardEvent) => {
@@ -741,12 +1028,19 @@ export default function App() {
         if (!c) throw Error('Client not found.');
         const password = String(f.get('password'));
 
-        const {data: existingItem, error: readError} = await supabase
-          .from('finance_vault_items')
-          .select('client_id,envelope')
-          .eq('client_id', c.id)
-          .maybeSingle();
-        if (readError) throw Error(readError.message);
+        const existingItem = await runWithAuthRetry<VaultItem | null>(async () => {
+          const res = await supabase
+            .from('finance_vault_items')
+            .select('client_id,envelope')
+            .eq('client_id', c.id)
+            .maybeSingle();
+          return {
+            data: (res.data as VaultItem | null) ?? null,
+            error: res.error
+              ? {message: res.error.message, code: res.error.code, status: res.status}
+              : null
+          };
+        }, true);
 
         let existingRecord: Record<string, unknown> = {};
         if (existingItem) {
@@ -804,7 +1098,8 @@ export default function App() {
       }
       setModal(null);
       clearPaymentDrafts();
-      await reload();
+      await reload({force: true});
+      broadcastWorkspaceChange();
     } catch (e) {
       setFormError(errorMessage(e));
     } finally {
@@ -822,7 +1117,7 @@ export default function App() {
   }
 
   if (!sessionPresent) {
-    return <Login onSuccess={refreshProfile} />;
+    return <Login onSuccess={() => refreshProfile({force: true})} />;
   }
 
   if (!profile) {
@@ -837,7 +1132,7 @@ export default function App() {
             <button
               type="button"
               className="button secondary"
-              onClick={() => void refreshProfile()}
+              onClick={() => void refreshProfile({force: true})}
             >
               Try again
             </button>
@@ -856,7 +1151,11 @@ export default function App() {
 
   if (owner && !profile.verified) {
     return (
-      <VerifyEmail profile={profile} onSuccess={refreshProfile} onLogout={signOut} />
+      <VerifyEmail
+        profile={profile}
+        onSuccess={() => refreshProfile({force: true})}
+        onLogout={signOut}
+      />
     );
   }
 
@@ -1162,9 +1461,15 @@ export default function App() {
           </div>
         </header>
         <main className="main-content">
-          <div className="sync-line">
-            <span className="sync-dot" />
-            Connected to Supabase
+          <div className="sync-line" title={syncNotice || undefined}>
+            <span className={'sync-dot ' + syncStatus} />
+            {syncStatus === 'offline'
+              ? 'Offline — showing last synced records'
+              : syncStatus === 'error' && data.refreshed_at
+              ? 'Sync interrupted — showing last synced records'
+              : syncStatus === 'syncing'
+              ? 'Syncing with Supabase…'
+              : 'Connected to Supabase'}
             <span>
               {data.refreshed_at
                 ? 'Updated ' +
@@ -1174,19 +1479,28 @@ export default function App() {
                   })
                 : 'Loading account records…'}
             </span>
+            {(syncStatus === 'offline' || syncStatus === 'error') && data.refreshed_at && (
+              <button
+                type="button"
+                className="sync-retry"
+                onClick={() => void reload({force: true})}
+              >
+                Retry
+              </button>
+            )}
           </div>
           <ErrorText message={loadError} />
           {loading && !data.refreshed_at ? (
             <section className="panel">
               <p className="empty">Loading your records securely…</p>
             </section>
-          ) : loadError ? (
+          ) : loadError && !data.refreshed_at ? (
             <section className="panel">
               <p>Records could not be refreshed. No balance is being shown.</p>
               <button
                 type="button"
                 className="button secondary"
-                onClick={() => void reload()}
+                onClick={() => void reload({force: true})}
               >
                 Retry
               </button>
@@ -1468,7 +1782,8 @@ export default function App() {
                                           p_client: c.id,
                                           p_active: !c.active
                                         });
-                                        await reload();
+                                        await reload({force: true});
+                                        broadcastWorkspaceChange();
                                         notify(
                                           c.active
                                             ? 'Access disabled. Existing client sessions were revoked.'
@@ -1869,7 +2184,11 @@ export default function App() {
                   keyValue={vaultKey}
                   setKey={setVaultKey}
                   clients={data.clients}
-                  onChanged={reload}
+                  refreshedAt={data.refreshed_at}
+                  onChanged={async () => {
+                    await reload({force: true});
+                    broadcastWorkspaceChange();
+                  }}
                 />
               )}
               {page === 'reports' && owner && (
@@ -2475,7 +2794,8 @@ export default function App() {
                         });
                         setActiveClient({...activeClient, active: newActive});
                         notify(`Client marked as ${newActive ? 'active' : 'inactive'}.`);
-                        await reload();
+                        await reload({force: true});
+                        broadcastWorkspaceChange();
                       } catch (e) {
                         notify(errorMessage(e));
                       }
@@ -2506,7 +2826,8 @@ export default function App() {
                 keyValue={null}
                 setKey={setVaultKey}
                 clients={[]}
-                onChanged={reload}
+                refreshedAt={data.refreshed_at}
+                onChanged={() => reload({force: true})}
               />
             ) : (
               <div>
@@ -4421,9 +4742,11 @@ function QuestionThreads({
                   onClick={async () => {
                     try {
                       await rpc('finance_resolve_question', {
-                        p_query: current.id
+                        p_query: current.id,
+                        p_resolved: true
                       });
                       await onReload();
+                      broadcastWorkspaceChange();
                       notify('Question marked resolved.');
                     } catch (e) {
                       notify(errorMessage(e));
@@ -4435,23 +4758,26 @@ function QuestionThreads({
               )}
             </div>
             <div className="thread-body">
-              {threadMessages.map(m => (
-                <div
-                  key={m.id}
-                  className={
-                    'message ' +
-                    (m.author === 'owner' ? 'from-owner' : 'from-client')
-                  }
-                >
-                  <small>
-                    {m.author === 'owner'
-                      ? 'Financer'
-                      : client(current.client_id)?.name || 'Client'}{' '}
-                    · {date(m.created_at)}
-                  </small>
-                  <p>{m.body}</p>
-                </div>
-              ))}
+              {threadMessages.map(m => {
+                const threadClient = client(current.client_id);
+                const isOwnerAuthor =
+                  m.author === 'owner' ||
+                  (Boolean(m.author) &&
+                    Boolean(threadClient?.auth_user_id) &&
+                    m.author !== threadClient?.auth_user_id);
+                return (
+                  <div
+                    key={m.id}
+                    className={'message ' + (isOwnerAuthor ? 'from-owner' : 'from-client')}
+                  >
+                    <small>
+                      {isOwnerAuthor ? 'Financer' : threadClient?.name || 'Client'} ·{' '}
+                      {date(m.created_at)}
+                    </small>
+                    <p>{m.body}</p>
+                  </div>
+                );
+              })}
               {current.status === 'open' ? (
                 <form
                   className="reply-form"
@@ -4467,6 +4793,7 @@ function QuestionThreads({
                       });
                       form.reset();
                       await onReload();
+                      broadcastWorkspaceChange();
                     } catch (err) {
                       notify(errorMessage(err));
                     }
@@ -5761,6 +6088,7 @@ function BorrowerProfileView({
               alternatePhone={borrower.alternate_phone || ''}
               onSaved={async () => {
                 await onReload();
+                broadcastWorkspaceChange();
                 notify('Phone numbers saved.');
               }}
             />

@@ -1,5 +1,14 @@
 import {lazy, Suspense, useEffect, useState} from 'react';
-import {api, configured, persistVerifiedSession, signIn, wantsTrustedDevice} from './api';
+import {
+  api,
+  clearOtpChallenge,
+  configured,
+  loadOtpChallenge,
+  persistVerifiedSession,
+  saveOtpChallenge,
+  signIn,
+  wantsTrustedDevice
+} from './api';
 import {ArrowRightIcon} from './icons';
 import type {Profile} from './types';
 
@@ -73,7 +82,12 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
               setBusy(true);
               setError('');
               try {
-                await signIn(kind, String(data.get('identifier')), String(data.get('password')), data.has('trustDevice'));
+                await signIn(
+                  kind,
+                  String(data.get('identifier')).trim(),
+                  String(data.get('password')),
+                  data.has('trustDevice')
+                );
                 f.reset();
                 await onSuccess();
               } catch (err) {
@@ -141,19 +155,41 @@ export function VerifyEmail({
   onSuccess: () => Promise<void>;
   onLogout: () => Promise<void>;
 }) {
-  const [challenge, setChallenge] = useState('');
+  const [stored] = useState(() => loadOtpChallenge(profile.email));
+  const [challenge, setChallenge] = useState(() => stored?.challengeId || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [sent, setSent] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
+  const [sent, setSent] = useState(() => Boolean(stored?.challengeId));
+  const [cooldownUntil, setCooldownUntil] = useState(() => stored?.cooldownUntil || 0);
+  const [cooldown, setCooldown] = useState(() =>
+    stored?.cooldownUntil
+      ? Math.max(0, Math.ceil((stored.cooldownUntil - Date.now()) / 1000))
+      : 0
+  );
 
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setInterval(() => {
-      setCooldown(prev => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
+    const restored = loadOtpChallenge(profile.email);
+    if (restored && restored.challengeId && !challenge) {
+      setChallenge(restored.challengeId);
+      setSent(true);
+      setCooldownUntil(restored.cooldownUntil);
+      setCooldown(Math.max(0, Math.ceil((restored.cooldownUntil - Date.now()) / 1000)));
+    }
+  }, [profile.email, challenge]);
+
+  useEffect(() => {
+    if (!cooldownUntil || cooldownUntil <= Date.now()) {
+      setCooldown(0);
+      return;
+    }
+    const syncRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldown(remaining);
+    };
+    syncRemaining();
+    const timer = setInterval(syncRemaining, 1000);
     return () => clearInterval(timer);
-  }, [cooldown]);
+  }, [cooldownUntil]);
 
   return (
     <main className="center-page">
@@ -172,9 +208,18 @@ export function VerifyEmail({
             setBusy(true);
             setError('');
             try {
-              const r = (await api('send-code')) as {challenge_id: string};
+              const r = (await api('send-code')) as {challenge_id: string; expires_in?: number};
+              const until = Date.now() + 60 * 1000;
+              const expiresAt = Date.now() + (Number(r.expires_in) || 600) * 1000;
+              saveOtpChallenge({
+                email: profile.email,
+                challengeId: r.challenge_id,
+                cooldownUntil: until,
+                expiresAt
+              });
               setChallenge(r.challenge_id);
               setSent(true);
+              setCooldownUntil(until);
               setCooldown(60);
             } catch (e) {
               setError((e as Error).message);
@@ -198,12 +243,15 @@ export function VerifyEmail({
               setBusy(true);
               setError('');
               try {
+                const rawCode = String(new FormData(e.currentTarget).get('code') || '');
+                const normalizedCode = rawCode.replace(/\D/g, '').slice(0, 6);
                 const trustedDevice = wantsTrustedDevice();
                 await api('verify-code', {
                   challenge_id: challenge,
-                  code: String(new FormData(e.currentTarget).get('code')),
+                  code: normalizedCode,
                   trusted_device: trustedDevice
                 });
+                clearOtpChallenge();
                 if (trustedDevice) persistVerifiedSession();
                 await onSuccess();
               } catch (err) {
@@ -223,6 +271,12 @@ export function VerifyEmail({
                 minLength={6}
                 maxLength={6}
                 required
+                onChange={e => {
+                  const digits = e.currentTarget.value.replace(/\D/g, '').slice(0, 6);
+                  if (e.currentTarget.value !== digits) {
+                    e.currentTarget.value = digits;
+                  }
+                }}
               />
             </label>
             <button className="button primary full" disabled={busy}>
@@ -233,7 +287,13 @@ export function VerifyEmail({
         )}
         <ErrorText message={error} />
         <p className="fine">Codes expire in ten minutes and can be used only once.</p>
-        <button className="text-button" onClick={() => void onLogout()}>
+        <button
+          className="text-button"
+          onClick={() => {
+            clearOtpChallenge();
+            void onLogout();
+          }}
+        >
           ← Sign out
         </button>
       </section>

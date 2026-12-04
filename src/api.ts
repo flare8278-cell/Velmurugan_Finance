@@ -9,31 +9,273 @@ const key =
 
 export const configured = Boolean(key);
 
-const sessionKey = 'velmurugan-auth';
-const trustPreference = 'velmurugan-trust-device';
-const browserStorage = typeof window === 'undefined' ? undefined : {
-  getItem: (name: string) => sessionStorage.getItem(name) ?? localStorage.getItem(name),
-  setItem: (name: string, value: string) => {
-    if (name === sessionKey && localStorage.getItem(name) !== null) localStorage.setItem(name, value);
-    else sessionStorage.setItem(name, value);
-  },
-  removeItem: (name: string) => {
-    sessionStorage.removeItem(name);
-    localStorage.removeItem(name);
-  }
+export const sessionKey = 'velmurugan-auth';
+export const trustPreference = 'velmurugan-trust-device';
+const otpChallengeStorageKey = 'velmurugan-otp-challenge';
+const workspaceSyncChannelName = 'velmurugan-workspace-sync';
+
+const PUBLIC_API_ACTIONS = new Set(['owner-login', 'client-login', 'bootstrap']);
+
+type KeyValueStorage = {
+  getItem: (name: string) => string | null;
+  setItem: (name: string, value: string) => void;
+  removeItem: (name: string) => void;
 };
 
+/**
+ * Splits auth persistence cleanly between tab-scoped sessionStorage (default & client logins)
+ * and cross-session localStorage ("Keep me signed in" trusted owner sessions) without letting
+ * an older sessionStorage entry shadow a newer trusted localStorage session.
+ */
+export function createAuthStorage(
+  sessStorage?: KeyValueStorage,
+  locStorage?: KeyValueStorage
+): KeyValueStorage | undefined {
+  if (!sessStorage && !locStorage) return undefined;
+  return {
+    getItem: (name: string) => {
+      if (name === sessionKey) {
+        return sessStorage?.getItem(name) ?? locStorage?.getItem(name) ?? null;
+      }
+      return sessStorage?.getItem(name) ?? locStorage?.getItem(name) ?? null;
+    },
+    setItem: (name: string, value: string) => {
+      if (name === sessionKey && locStorage && locStorage.getItem(name) !== null) {
+        locStorage.setItem(name, value);
+        sessStorage?.removeItem(name);
+      } else if (sessStorage) {
+        sessStorage.setItem(name, value);
+        if (name === sessionKey) locStorage?.removeItem(name);
+      } else {
+        locStorage?.setItem(name, value);
+      }
+    },
+    removeItem: (name: string) => {
+      sessStorage?.removeItem(name);
+      locStorage?.removeItem(name);
+    }
+  };
+}
+
+const browserStorage =
+  typeof window === 'undefined'
+    ? undefined
+    : createAuthStorage(window.sessionStorage, window.localStorage);
+
+export function getSessionStorageScope(): 'local' | 'session' | 'none' {
+  if (typeof window === 'undefined') return 'none';
+  if (window.localStorage.getItem(sessionKey) !== null) return 'local';
+  if (window.sessionStorage.getItem(sessionKey) !== null) return 'session';
+  return 'none';
+}
+
+export function hasStoredAuthSession(): boolean {
+  return Boolean(browserStorage?.getItem(sessionKey));
+}
+
 export function wantsTrustedDevice() {
-  return sessionStorage.getItem(trustPreference) === '1' || localStorage.getItem(sessionKey) !== null;
+  if (typeof window === 'undefined') return false;
+  return (
+    window.sessionStorage.getItem(trustPreference) === '1' ||
+    window.localStorage.getItem(sessionKey) !== null
+  );
 }
 
 export function persistVerifiedSession() {
-  const session = sessionStorage.getItem(sessionKey);
+  if (typeof window === 'undefined') return;
+  const session = window.sessionStorage.getItem(sessionKey);
   if (session) {
-    localStorage.setItem(sessionKey, session);
-    sessionStorage.removeItem(sessionKey);
+    window.localStorage.setItem(sessionKey, session);
+    window.sessionStorage.removeItem(sessionKey);
   }
-  sessionStorage.removeItem(trustPreference);
+  window.sessionStorage.removeItem(trustPreference);
+}
+
+export type StoredOtpChallenge = {
+  email: string;
+  challengeId: string;
+  cooldownUntil: number;
+  expiresAt: number;
+};
+
+export function saveOtpChallenge(challenge: StoredOtpChallenge) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(otpChallengeStorageKey, JSON.stringify(challenge));
+  } catch {}
+}
+
+export function loadOtpChallenge(email: string): StoredOtpChallenge | null {
+  if (typeof window === 'undefined' || !email) return null;
+  try {
+    const raw = window.sessionStorage.getItem(otpChallengeStorageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredOtpChallenge>;
+    if (
+      !parsed ||
+      typeof parsed.email !== 'string' ||
+      parsed.email.toLowerCase() !== email.toLowerCase() ||
+      typeof parsed.challengeId !== 'string' ||
+      !parsed.challengeId ||
+      typeof parsed.expiresAt !== 'number' ||
+      parsed.expiresAt <= Date.now()
+    ) {
+      window.sessionStorage.removeItem(otpChallengeStorageKey);
+      return null;
+    }
+    return {
+      email: parsed.email,
+      challengeId: parsed.challengeId,
+      cooldownUntil: typeof parsed.cooldownUntil === 'number' ? parsed.cooldownUntil : 0,
+      expiresAt: parsed.expiresAt
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearOtpChallenge() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(otpChallengeStorageKey);
+  } catch {}
+}
+
+export class FinanceError extends Error {
+  status: number;
+  code: string;
+  constructor(message: string, status = 0, code = '') {
+    super(message);
+    this.name = 'FinanceError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function extractErrorMeta(err: unknown): {name: string; message: string; status: number; code: string} {
+  if (!err || typeof err !== 'object') {
+    return {name: '', message: String(err || ''), status: 0, code: ''};
+  }
+  const obj = err as {
+    name?: unknown;
+    message?: unknown;
+    status?: unknown;
+    code?: unknown;
+  };
+  return {
+    name: typeof obj.name === 'string' ? obj.name : '',
+    message: typeof obj.message === 'string' ? obj.message : '',
+    status: typeof obj.status === 'number' ? obj.status : Number(obj.status) || 0,
+    code: typeof obj.code === 'string' ? obj.code : ''
+  };
+}
+
+export function isJwtExpiredError(err: unknown): boolean {
+  const {message, status, code} = extractErrorMeta(err);
+  const lower = message.toLowerCase();
+  return (
+    status === 401 ||
+    code === 'PGRST301' ||
+    lower.includes('jwt expired') ||
+    lower.includes('invalid jwt') ||
+    lower.includes('bad_jwt') ||
+    lower.includes('session expired')
+  );
+}
+
+export function isAuthRejectionError(err: unknown): boolean {
+  if (isJwtExpiredError(err)) return true;
+  const {message, status, code} = extractErrorMeta(err);
+  if (status === 403 || code === '42501') return true;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('sign in required') ||
+    lower.includes('account disabled') ||
+    lower.includes('account access is disabled') ||
+    lower.includes('client access disabled') ||
+    lower.includes('owner email verification required') ||
+    lower.includes('owner account required') ||
+    lower.includes('verified owner') ||
+    lower.includes('session_not_found') ||
+    lower.includes('user_not_found') ||
+    lower.includes('invalid refresh token') ||
+    lower.includes('refresh token not found') ||
+    lower.includes('auth session missing')
+  );
+}
+
+export function isTransientNetworkError(err: unknown): boolean {
+  if (isAuthRejectionError(err)) return false;
+  const {name, message, status} = extractErrorMeta(err);
+  if (name === 'AuthRetryableFetchError' || name === 'AbortError') return true;
+  if (status === 408 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('load failed') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout') ||
+    lower.includes('temporarily unavailable') ||
+    lower.includes('offline') ||
+    lower.includes('connection')
+  );
+}
+
+export function readSessionIdentity(session: Session | null | undefined): {
+  userId: string;
+  sessionId: string;
+} | null {
+  if (!session?.access_token) return null;
+  try {
+    const part = session.access_token.split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=');
+    const decoded = atob(base64);
+    const claims = JSON.parse(decoded) as {sub?: unknown; session_id?: unknown};
+    const userId = session.user?.id || (typeof claims.sub === 'string' ? claims.sub : '');
+    const sessionId = typeof claims.session_id === 'string' ? claims.session_id : '';
+    if (!userId) return null;
+    return {userId, sessionId};
+  } catch {
+    return session.user?.id ? {userId: session.user.id, sessionId: ''} : null;
+  }
+}
+
+export async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = 25000
+): Promise<Response> {
+  const controller = new AbortController();
+  const upstream = init.signal;
+  const onUpstreamAbort = () => controller.abort();
+  if (upstream) {
+    if (upstream.aborted) {
+      controller.abort();
+    } else {
+      upstream.addEventListener('abort', onUpstreamAbort, {once: true});
+    }
+  }
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(input, {...init, signal: controller.signal});
+  } catch (err) {
+    if (timedOut) {
+      throw new FinanceError('Request timed out. Check your connection and try again.', 408);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    upstream?.removeEventListener('abort', onUpstreamAbort);
+  }
 }
 
 export const supabase = createClient(projectUrl, key || 'not-configured', {
@@ -43,62 +285,279 @@ export const supabase = createClient(projectUrl, key || 'not-configured', {
     autoRefreshToken: true,
     detectSessionInUrl: false,
     storageKey: sessionKey
+  },
+  global: {
+    fetch: (input, init) => fetchWithTimeout(input, init, 25000)
   }
 });
 
-export async function api(action: string, body: Record<string, unknown> = {}) {
-  const {
-    data: {session}
-  } = await supabase.auth.getSession();
-  const response = await fetch(projectUrl + '/functions/v1/finance-api', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: key || '',
-      ...(session ? {Authorization: 'Bearer ' + session.access_token} : {})
-    },
-    body: JSON.stringify({action, ...body})
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    throw Error(data.error || 'The server could not complete this request.');
+let inflightSessionRefresh: Promise<{session: Session | null; error: unknown}> | null = null;
+
+/**
+ * Ensures the active Supabase access token is fresh before invoking protected endpoints.
+ * Coalesces concurrent refreshes and falls back cleanly on transient network errors.
+ */
+export async function ensureFreshSession(forceRefresh = false): Promise<{
+  session: Session | null;
+  error: unknown;
+}> {
+  if (!forceRefresh) {
+    const {
+      data: {session},
+      error
+    } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      const expiresAtMs = (session.expires_at ?? 0) * 1000;
+      if (!session.expires_at || expiresAtMs - Date.now() > 60_000) {
+        return {session, error: null};
+      }
+    } else if (!hasStoredAuthSession()) {
+      return {session: null, error};
+    } else if (error && !isTransientNetworkError(error)) {
+      return {session: null, error};
+    }
   }
-  return data;
+
+  if (inflightSessionRefresh) return inflightSessionRefresh;
+
+  inflightSessionRefresh = (async () => {
+    try {
+      const {data, error} = await supabase.auth.refreshSession();
+      if (data.session?.access_token) {
+        return {session: data.session, error: null};
+      }
+      const {
+        data: {session: fallback}
+      } = await supabase.auth.getSession();
+      return {session: fallback ?? null, error};
+    } catch (error) {
+      return {session: null, error};
+    } finally {
+      inflightSessionRefresh = null;
+    }
+  })();
+
+  return inflightSessionRefresh;
 }
 
-export async function signIn(kind: 'owner' | 'client', identifier: string, password: string, trustDevice = false) {
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function runEdgeRequest(
+  action: string,
+  body: Record<string, unknown>,
+  accessToken?: string
+): Promise<{ok: boolean; status: number; data: Record<string, unknown>}> {
+  const response = await fetchWithTimeout(
+    projectUrl + '/functions/v1/finance-api',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: key || '',
+        ...(accessToken ? {Authorization: 'Bearer ' + accessToken} : {})
+      },
+      body: JSON.stringify({action, ...body})
+    },
+    35000
+  );
+  const raw = await response.text();
+  let parsed: Record<string, unknown> = {};
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+  }
+  return {ok: response.ok, status: response.status, data: parsed};
+}
+
+export async function api(action: string, body: Record<string, unknown> = {}) {
+  const isPublic = PUBLIC_API_ACTIONS.has(action);
+  let token: string | undefined;
+
+  if (!isPublic) {
+    const {session, error} = await ensureFreshSession(false);
+    if (!session?.access_token) {
+      if (error && isTransientNetworkError(error)) {
+        throw new FinanceError('Unable to reach server. Check your connection and try again.', 503);
+      }
+      throw new FinanceError('Session expired. Sign in again.', 401);
+    }
+    token = session.access_token;
+  }
+
+  let res = await runEdgeRequest(action, body, token);
+  if (!isPublic && res.status === 401) {
+    const {session: refreshed} = await ensureFreshSession(true);
+    if (refreshed?.access_token && refreshed.access_token !== token) {
+      res = await runEdgeRequest(action, body, refreshed.access_token);
+    }
+  }
+
+  if (!res.ok) {
+    const message =
+      typeof res.data.error === 'string' && res.data.error
+        ? res.data.error
+        : res.status >= 500
+        ? 'The server could not complete this request. Please try again.'
+        : 'The server could not complete this request.';
+    throw new FinanceError(message, res.status);
+  }
+  return res.data;
+}
+
+export async function signIn(
+  kind: 'owner' | 'client',
+  identifier: string,
+  password: string,
+  trustDevice = false
+) {
+  const normalized = identifier.trim();
   const data = await api(
     kind + '-login',
-    kind === 'owner' ? {email: identifier, password} : {customer_id: identifier, password}
+    kind === 'owner' ? {email: normalized, password} : {customer_id: normalized, password}
   );
-  localStorage.removeItem(sessionKey);
-  sessionStorage.removeItem(trustPreference);
-  if (kind === 'owner' && trustDevice) sessionStorage.setItem(trustPreference, '1');
-  const result = await supabase.auth.setSession(data.session);
-  if (result.error) throw result.error;
+  clearOtpChallenge();
+  browserStorage?.removeItem(sessionKey);
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.removeItem(trustPreference);
+    if (kind === 'owner' && trustDevice) window.sessionStorage.setItem(trustPreference, '1');
+  }
+  let result = await supabase.auth.setSession(
+    data.session as {access_token: string; refresh_token: string}
+  );
+  if (result.error && isTransientNetworkError(result.error)) {
+    await pause(300);
+    result = await supabase.auth.setSession(
+      data.session as {access_token: string; refresh_token: string}
+    );
+  }
+  if (result.error) {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(trustPreference);
+    }
+    throw new FinanceError(result.error.message, result.error.status ?? 0);
+  }
   return result.data.session as Session;
 }
 
-export async function rpc<T = unknown>(name: string, params: Record<string, unknown> = {}): Promise<T> {
-  const {data, error} = await supabase.rpc(name, params);
-  if (error) throw Error(error.message);
-  return data as T;
+/**
+ * Runs an authenticated Supabase read/query operation, refreshing an expiring/rejected
+ * JWT once and retrying once on transient network glitches for safe idempotent reads.
+ */
+export async function runWithAuthRetry<T>(
+  operation: () => Promise<{data: T | null; error: {message: string; code?: string; status?: number} | null}>,
+  idempotent = false
+): Promise<T> {
+  await ensureFreshSession(false);
+
+  const attemptOnce = async () => {
+    const {data, error} = await operation();
+    if (error) {
+      throw new FinanceError(error.message, error.status ?? 0, error.code ?? '');
+    }
+    return data as T;
+  };
+
+  try {
+    return await attemptOnce();
+  } catch (firstErr) {
+    if (isJwtExpiredError(firstErr)) {
+      const {session: refreshed} = await ensureFreshSession(true);
+      if (refreshed?.access_token) {
+        return await attemptOnce();
+      }
+    }
+    if (
+      idempotent &&
+      isTransientNetworkError(firstErr) &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      await pause(350);
+      return await attemptOnce();
+    }
+    throw firstErr;
+  }
+}
+
+export async function rpc<T = unknown>(
+  name: string,
+  params: Record<string, unknown> = {}
+): Promise<T> {
+  return runWithAuthRetry<T>(async () => {
+    const res = await supabase.rpc(name, params);
+    return {
+      data: res.data as T | null,
+      error: res.error
+        ? {message: res.error.message, code: res.error.code, status: res.status}
+        : null
+    };
+  }, false);
+}
+
+export async function rpcRead<T = unknown>(
+  name: string,
+  params: Record<string, unknown> = {}
+): Promise<T> {
+  return runWithAuthRetry<T>(async () => {
+    const res = await supabase.rpc(name, params);
+    return {
+      data: res.data as T | null,
+      error: res.error
+        ? {message: res.error.message, code: res.error.code, status: res.status}
+        : null
+    };
+  }, true);
+}
+
+export function broadcastWorkspaceChange() {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+  try {
+    const ch = new BroadcastChannel(workspaceSyncChannelName);
+    ch.postMessage({type: 'workspace-updated', at: Date.now()});
+    ch.close();
+  } catch {}
+}
+
+export function subscribeWorkspaceChanges(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+    return () => {};
+  }
+  let ch: BroadcastChannel | null = null;
+  try {
+    ch = new BroadcastChannel(workspaceSyncChannelName);
+    ch.onmessage = () => onChange();
+  } catch {
+    return () => {};
+  }
+  return () => {
+    try {
+      ch?.close();
+    } catch {}
+  };
 }
 
 export async function logout() {
+  clearOtpChallenge();
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    try {
+      await supabase.rpc('finance_lock_session');
+    } catch {}
+  }
   try {
-    await rpc('finance_lock_session');
-  } catch {}
-  try {
-    await supabase.auth.signOut({scope: 'global'});
+    const {error} = await supabase.auth.signOut({scope: 'global'});
+    if (error) {
+      await supabase.auth.signOut({scope: 'local'});
+    }
   } catch {
     try {
       await supabase.auth.signOut({scope: 'local'});
     } catch {}
   } finally {
-    if (typeof sessionStorage !== 'undefined') {
+    if (typeof window !== 'undefined') {
       browserStorage?.removeItem(sessionKey);
-      sessionStorage.removeItem(trustPreference);
+      window.sessionStorage.removeItem(trustPreference);
     }
   }
 }

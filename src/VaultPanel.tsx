@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createVault, unlockVault, recoverVault, decryptWalletRecord, encryptWalletRecord} from './vault';
-import {rpc, supabase, date} from './api';
+import {date, rpc, runWithAuthRetry, supabase} from './api';
 import type {Client, VaultRow, VaultItem} from './types';
 import {ErrorText} from './Auth';
 
@@ -10,6 +10,7 @@ export function VaultPanel({
   keyValue,
   setKey,
   clients,
+  refreshedAt = '',
   onChanged
 }: {
   row: VaultRow | null;
@@ -17,23 +18,32 @@ export function VaultPanel({
   keyValue: CryptoKey | null;
   setKey: (k: CryptoKey | null) => void;
   clients: Client[];
-  onChanged: () => void;
+  refreshedAt?: string;
+  onChanged: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+  const [loadingRecords, setLoadingRecords] = useState(false);
+  const [recordsReady, setRecordsReady] = useState(false);
   const [error, setError] = useState('');
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [recovery, setRecovery] = useState('');
   const [records, setRecords] = useState<Record<string, Record<string, string>>>({});
+  const [notesDrafts, setNotesDrafts] = useState<Record<string, string>>({});
 
   const decryptSeq = useRef(0);
   const mountedRef = useRef(true);
   const keyRef = useRef(keyValue);
+  const dirtyDraftsRef = useRef<Set<string>>(new Set());
   keyRef.current = keyValue;
 
   const clear = useCallback(() => {
     decryptSeq.current++;
+    dirtyDraftsRef.current.clear();
     setKey(null);
     setRecords({});
+    setNotesDrafts({});
+    setRecordsReady(false);
+    setLoadingRecords(false);
     setRecovery('');
   }, [setKey]);
 
@@ -48,51 +58,81 @@ export function VaultPanel({
   useEffect(() => {
     if (!keyValue) {
       decryptSeq.current++;
+      dirtyDraftsRef.current.clear();
       setRecords({});
+      setNotesDrafts({});
+      setRecordsReady(false);
+      setLoadingRecords(false);
       setRecovery('');
     }
   }, [keyValue]);
 
   const load = useCallback(async (key: CryptoKey) => {
     const seq = ++decryptSeq.current;
+    setLoadingRecords(true);
     setError('');
-    const {data, error: readError} = await supabase
-      .from('finance_vault_items')
-      .select('client_id,envelope');
-    if (seq !== decryptSeq.current || !mountedRef.current || !keyRef.current) return;
-    if (readError) {
-      setError(readError.message);
-      return;
-    }
-    const out: Record<string, Record<string, string>> = {};
-    let failures = 0;
-    for (const item of (data || []) as VaultItem[]) {
-      if (seq !== decryptSeq.current || !mountedRef.current || !keyRef.current) return;
-      try {
-        out[item.client_id] = await decryptWalletRecord(key, item.client_id, item.envelope);
-      } catch (e) {
-        failures++;
-        console.error('Failed to decrypt record for client ' + item.client_id, e);
+    try {
+      const items = await runWithAuthRetry<VaultItem[]>(async () => {
+        const res = await supabase
+          .from('finance_vault_items')
+          .select('client_id,envelope');
+        return {
+          data: (res.data || []) as VaultItem[],
+          error: res.error
+            ? {message: res.error.message, code: res.error.code, status: res.status}
+            : null
+        };
+      }, true);
+      if (seq !== decryptSeq.current || !mountedRef.current || keyRef.current !== key) return;
+
+      const out: Record<string, Record<string, string>> = {};
+      let failures = 0;
+      for (const item of items) {
+        if (seq !== decryptSeq.current || !mountedRef.current || keyRef.current !== key) return;
+        try {
+          out[item.client_id] = await decryptWalletRecord(key, item.client_id, item.envelope);
+        } catch (e) {
+          failures++;
+          console.error('Failed to decrypt record for client ' + item.client_id, e);
+        }
       }
-    }
-    if (seq !== decryptSeq.current || !mountedRef.current || !keyRef.current) return;
-    setRecords(out);
-    if (failures > 0) {
-      setError(
-        `Warning: ${failures} client record(s) could not be decrypted. The vault key or data may have changed.`
-      );
+      if (seq !== decryptSeq.current || !mountedRef.current || keyRef.current !== key) return;
+
+      setRecords(out);
+      setNotesDrafts(prev => {
+        const next: Record<string, string> = {};
+        for (const [cid, rec] of Object.entries(out)) {
+          next[cid] = dirtyDraftsRef.current.has(cid) && cid in prev ? prev[cid] : rec.notes || '';
+        }
+        for (const cid of dirtyDraftsRef.current) {
+          if (!(cid in next) && cid in prev) {
+            next[cid] = prev[cid];
+          }
+        }
+        return next;
+      });
+      setRecordsReady(true);
+      if (failures > 0) {
+        setError(
+          `Warning: ${failures} client record(s) could not be decrypted. The vault key or data may have changed.`
+        );
+      }
+    } catch (e) {
+      if (seq === decryptSeq.current && mountedRef.current && keyRef.current === key) {
+        setError(e instanceof Error ? e.message : 'Unable to load encrypted records.');
+      }
+    } finally {
+      if (seq === decryptSeq.current && mountedRef.current) {
+        setLoadingRecords(false);
+      }
     }
   }, []);
 
-  const loadedKeyRef = useRef<CryptoKey | null>(null);
   useEffect(() => {
-    if (keyValue && loadedKeyRef.current !== keyValue) {
-      loadedKeyRef.current = keyValue;
+    if (keyValue) {
       void load(keyValue);
-    } else if (!keyValue) {
-      loadedKeyRef.current = null;
     }
-  }, [keyValue, load]);
+  }, [keyValue, refreshedAt, clients.length, load]);
 
   async function unlock(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -107,9 +147,8 @@ export function VaultPanel({
           p_envelope: result.metadata
         });
         setRow(saved);
-        setKey(result.key);
         setRecovery(result.recoveryCode);
-        await load(result.key);
+        setKey(result.key);
       } else if (recoveryMode) {
         const result = await recoverVault(
           String(f.get('recovery')),
@@ -122,11 +161,9 @@ export function VaultPanel({
         });
         setRow(saved);
         setKey(result.key);
-        await load(result.key);
       } else {
         const key = await unlockVault(String(f.get('password')), row.envelope);
         setKey(key);
-        await load(key);
       }
       form.reset();
     } catch (e) {
@@ -148,9 +185,19 @@ export function VaultPanel({
           </p>
         </div>
         {keyValue && (
-          <button type="button" className="button secondary" onClick={clear}>
-            Lock wallet
-          </button>
+          <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy || loadingRecords}
+              onClick={() => void load(keyValue)}
+            >
+              {loadingRecords ? 'Decrypting…' : 'Sync wallet'}
+            </button>
+            <button type="button" className="button secondary" onClick={clear}>
+              Lock wallet
+            </button>
+          </div>
         )}
       </div>
       {!keyValue ? (
@@ -234,11 +281,16 @@ export function VaultPanel({
           )}
           <section className="panel">
             <div className="panel-head">
-              <h2>Encrypted client records</h2>
+              <h2>
+                Encrypted client records
+                {loadingRecords && <small> · Decrypting…</small>}
+              </h2>
               <span className="badge">Only the financer</span>
             </div>
             {clients.length === 0 ? (
               <p className="empty">Create a client to add private details.</p>
+            ) : !recordsReady && loadingRecords ? (
+              <p className="empty">Decrypting your saved client records…</p>
             ) : (
               clients.map(c => (
                 <details key={c.id} className="wallet-record">
@@ -249,24 +301,27 @@ export function VaultPanel({
                   <form
                     onSubmit={async e => {
                       e.preventDefault();
-                      const f = new FormData(e.currentTarget);
+                      if (!recordsReady) return;
                       setBusy(true);
                       setError('');
                       try {
+                        const notes = notesDrafts[c.id] ?? records[c.id]?.notes ?? '';
                         const record = {
                           ...records[c.id],
                           name: c.name,
                           customer_id: c.customer_code,
-                          notes: String(f.get('notes'))
+                          notes
                         };
                         await rpc('finance_save_vault_item', {
                           p_client: c.id,
                           p_envelope: await encryptWalletRecord(keyValue, c.id, record)
                         });
+                        dirtyDraftsRef.current.delete(c.id);
                         if (mountedRef.current && keyRef.current) {
                           setRecords(r => ({...r, [c.id]: record}));
+                          setNotesDrafts(prev => ({...prev, [c.id]: notes}));
                         }
-                        onChanged();
+                        await onChanged();
                       } catch (e) {
                         setError((e as Error).message);
                       } finally {
@@ -292,11 +347,16 @@ export function VaultPanel({
                       Private notes
                       <textarea
                         name="notes"
-                        defaultValue={records[c.id]?.notes || ''}
+                        value={notesDrafts[c.id] ?? records[c.id]?.notes ?? ''}
+                        onChange={e => {
+                          const nextVal = e.currentTarget.value;
+                          dirtyDraftsRef.current.add(c.id);
+                          setNotesDrafts(prev => ({...prev, [c.id]: nextVal}));
+                        }}
                         maxLength={20000}
                       />
                     </label>
-                    <button type="submit" className="button secondary" disabled={busy}>
+                    <button type="submit" className="button secondary" disabled={busy || !recordsReady}>
                       Save encrypted notes
                     </button>
                     <small>

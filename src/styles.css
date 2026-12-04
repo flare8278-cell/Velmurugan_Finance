@@ -913,6 +913,33 @@ textarea {
   border-radius: 50%;
   background: #5cb896;
   box-shadow: 0 0 0 3px rgba(92, 184, 150, 0.18);
+  flex-shrink: 0;
+}
+
+.sync-dot.syncing {
+  background: #64b5d6;
+  box-shadow: 0 0 0 3px rgba(100, 181, 214, 0.2);
+  animation: pulseDot 1.1s ease-in-out infinite;
+}
+
+.sync-dot.offline,
+.sync-dot.error {
+  background: #eab308;
+  box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.2);
+}
+
+.sync-line .sync-retry {
+  background: none;
+  border: none;
+  color: var(--teal-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.sync-line .sync-retry:hover {
+  text-decoration: underline;
 }
 
 @keyframes pulseDot {
