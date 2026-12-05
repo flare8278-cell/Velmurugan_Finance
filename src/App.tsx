@@ -9,6 +9,7 @@ import {
   businessDate,
   clearOtpChallenge,
   date,
+  dateTimeIst,
   ensureFreshSession,
   getSessionStorageScope,
   hasStoredAuthSession,
@@ -47,7 +48,8 @@ import {
   ShieldIcon,
   SheetIcon,
   DownloadIcon,
-  PrinterIcon
+  PrinterIcon,
+  TrashIcon
 } from './icons';
 import {generateDocxArchive, downloadDocx} from './docxArchive';
 import {
@@ -127,6 +129,7 @@ type Modal =
   | 'question'
   | 'client_detail'
   | 'delete_client'
+  | 'delete_loan'
   | 'purge_ledger'
   | null;
 
@@ -149,6 +152,7 @@ const empty: Workspace = {
   charges: [],
   installments: [],
   installment_allocations: [],
+  archived_loans: [],
   queries: [],
   messages: [],
   refreshed_at: '',
@@ -242,6 +246,8 @@ export default function App() {
     () => initialHistoryView.collectionDate
   );
   const [togglingClientId, setTogglingClientId] = useState<string | null>(null);
+  const [restoringLoanId, setRestoringLoanId] = useState<string | null>(null);
+  const [clearedHistorySearch, setClearedHistorySearch] = useState('');
   const [detailNotice, setDetailNotice] = useState('');
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [driveUrl, setDriveUrl] = useState(() => {
@@ -337,6 +343,8 @@ export default function App() {
     setSyncStatus('idle');
     setSyncNotice('');
     setSearch('');
+    setClearedHistorySearch('');
+    setRestoringLoanId(null);
     if (typeof window !== 'undefined') {
       window.history.replaceState(DEFAULT_HISTORY_VIEW, '');
     }
@@ -1005,6 +1013,20 @@ export default function App() {
         notify('Client and entire loan history permanently deleted.');
         setActiveClient(null);
         setChosenClient('');
+        setChosenLoan('');
+      } else if (modal === 'delete_loan') {
+        const targetLoan = loan(chosenLoan);
+        if (!targetLoan || !isLoanClosed(targetLoan)) {
+          setFormError(
+            'Settle the remaining balance to ₹0.00 before deleting this loan to cleared history.'
+          );
+          setSaving(false);
+          return;
+        }
+        await rpc('finance_archive_cleared_loan', {
+          p_loan: chosenLoan
+        });
+        notify('Cleared loan moved from client dashboard to Settings → History of cleared loans.');
         setChosenLoan('');
       } else if (modal === 'purge_ledger') {
         if (purgeInput.trim() !== 'PURGE-VELMURUGAN-FINANCE') {
@@ -1979,6 +2001,13 @@ export default function App() {
                       setChosenLoan(l.id);
                       setModal('edit_loan');
                     }}
+                    onDeleteLoan={l => {
+                      setFormError('');
+                      setDetailNotice('');
+                      setChosenClient(l.client_id);
+                      setChosenLoan(l.id);
+                      setModal('delete_loan');
+                    }}
                   />
                 ) : (
                   <BorrowerLoansView
@@ -2437,6 +2466,127 @@ export default function App() {
                     subtitle="Review your data guarantees, export records and verify system state."
                   />
                   <AdministratorPanel profile={profile} onNotify={notify} />
+                  <section className="panel" id="settings-cleared-loans-history" style={{marginBottom: 22}}>
+                    <div className="panel-head">
+                      <div>
+                        <h2>
+                          History of cleared loans{' '}
+                          <small>{(data.archived_loans || []).length} archived</small>
+                        </h2>
+                        <p className="muted" style={{marginTop: 4, fontSize: 12.5}}>
+                          Cleared loans deleted from client dashboards are stored here with full payment totals and can be restored anytime.
+                        </p>
+                      </div>
+                      {(data.archived_loans || []).length > 0 && (
+                        <input
+                          type="search"
+                          className="search"
+                          placeholder="Search cleared client or loan…"
+                          value={clearedHistorySearch}
+                          onChange={e => setClearedHistorySearch(e.target.value)}
+                          aria-label="Search history of cleared loans"
+                        />
+                      )}
+                    </div>
+                    {(() => {
+                      const archived = data.archived_loans || [];
+                      const q = clearedHistorySearch.trim().toLowerCase();
+                      const filtered = archived.filter(
+                        a =>
+                          !q ||
+                          a.client_name.toLowerCase().includes(q) ||
+                          a.customer_code.toLowerCase().includes(q) ||
+                          a.id.toLowerCase().includes(q)
+                      );
+                      if (!archived.length) {
+                        return (
+                          <p className="empty">
+                            No cleared loans deleted from client dashboards yet. When a loan reaches ₹0 balance and you click Delete on that loan card, it moves here.
+                          </p>
+                        );
+                      }
+                      if (!filtered.length) {
+                        return <p className="empty">No cleared loans match your search.</p>;
+                      }
+                      return (
+                        <div className="table-scroll">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Client</th>
+                                <th>Loan / Terms</th>
+                                <th>Original Loan</th>
+                                <th>Total Repaid</th>
+                                <th>Moved to History</th>
+                                <th>Action</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {filtered.map(item => (
+                                <tr key={item.id}>
+                                  <td>
+                                    <div className="person">
+                                      <span className="avatar">{avatarInitial(item.client_name)}</span>
+                                      <div>
+                                        <strong>{item.client_name}</strong>
+                                        <small>{item.customer_code}</small>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <strong className="account-code">
+                                      #{item.id.slice(0, 8).toUpperCase()}
+                                    </strong>
+                                    <small>
+                                      {item.monthly_rate}% · Borrowed {date(item.disbursed_on)}
+                                    </small>
+                                  </td>
+                                  <td className="money">{money(item.original_principal)}</td>
+                                  <td>
+                                    <div className="money">
+                                      <strong>{money(item.total_repaid)}</strong>
+                                    </div>
+                                    <small>
+                                      {money(item.interest_paid)} int · {item.payments_count} receipt
+                                      {item.payments_count === 1 ? '' : 's'}
+                                    </small>
+                                  </td>
+                                  <td>
+                                    <span>{dateTimeIst(item.cleared_archived_at)}</span>
+                                    <small>
+                                      {item.last_paid_on ? `Last paid ${date(item.last_paid_on)}` : 'Settled'}
+                                    </small>
+                                  </td>
+                                  <td>
+                                    <button
+                                      type="button"
+                                      className="button secondary small"
+                                      disabled={restoringLoanId === item.id}
+                                      onClick={async () => {
+                                        setRestoringLoanId(item.id);
+                                        try {
+                                          await rpc('finance_restore_cleared_loan', {p_loan: item.id});
+                                          await reload({force: true});
+                                          broadcastWorkspaceChange();
+                                          notify('Loan restored to client dashboard.');
+                                        } catch (err) {
+                                          notify(errorMessage(err));
+                                        } finally {
+                                          setRestoringLoanId(null);
+                                        }
+                                      }}
+                                    >
+                                      {restoringLoanId === item.id ? 'Restoring…' : 'Restore'}
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })()}
+                  </section>
                   <div className="dashboard-grid">
                     <section className="panel">
                       <div className="panel-head">
@@ -2603,6 +2753,7 @@ export default function App() {
               question: 'Ask a question',
               client_detail: 'Client account & history',
               delete_client: 'Delete client & all records',
+              delete_loan: 'Delete cleared loan',
               purge_ledger: 'Permanent ledger purge safeguard'
             }[modal] || ''
           }
@@ -2833,6 +2984,22 @@ export default function App() {
                                   }}
                                 >
                                   Change rate
+                                </button>
+                              )}
+                              {owner && (
+                                <button
+                                  type="button"
+                                  className="text-button danger-text"
+                                  onClick={() => {
+                                    setFormError('');
+                                    setDetailNotice('');
+                                    setActiveClient(null);
+                                    setChosenClient(l.client_id);
+                                    setChosenLoan(l.id);
+                                    setModal('delete_loan');
+                                  }}
+                                >
+                                  <TrashIcon size={13} /> Delete
                                 </button>
                               )}
                             </div>
@@ -3192,6 +3359,110 @@ export default function App() {
                             {saving ? 'Deleting permanently…' : 'Yes, Delete Everything'}
                           </button>
                         </div>
+                      </div>
+                    );
+                  })()}
+                </>
+              )}
+              {modal === 'delete_loan' && (
+                <>
+                  {(() => {
+                    const targetLoan = loan(chosenLoan);
+                    const targetClient = targetLoan ? client(targetLoan.client_id) : undefined;
+                    if (!targetLoan) {
+                      return (
+                        <div className="delete-confirm-box">
+                          <p className="muted">This loan record is no longer on the active dashboard.</p>
+                          <button
+                            type="button"
+                            className="button secondary full"
+                            onClick={() => close()}
+                          >
+                            Close
+                          </button>
+                        </div>
+                      );
+                    }
+                    const cleared = isLoanClosed(targetLoan);
+                    const loanPaymentsCount = data.payments.filter(
+                      p => p.loan_id === targetLoan.id
+                    ).length;
+                    return (
+                      <div className="delete-confirm-box">
+                        {cleared ? (
+                          <>
+                            <div className="delete-warning-banner">
+                              <strong>Move Cleared Loan to History?</strong>
+                              <p style={{margin: '6px 0 0'}}>
+                                Loan <strong>#{targetLoan.id.slice(0, 8).toUpperCase()}</strong> for{' '}
+                                <strong>{targetClient?.name || 'Client'}</strong> (
+                                {targetClient?.customer_code || '—'}) is fully cleared (₹0.00 remaining).
+                              </p>
+                            </div>
+                            <dl style={{margin: '14px 0', fontSize: 13, lineHeight: 1.8}}>
+                              <dt style={{color: 'var(--text-muted)', fontWeight: 600}}>
+                                Loan summary:
+                              </dt>
+                              <dd>• Original Loan: {money(targetLoan.original_principal)}</dd>
+                              <dd>• Borrowed on: {date(targetLoan.disbursed_on)}</dd>
+                              <dd>• Receipts recorded: {loanPaymentsCount}</dd>
+                            </dl>
+                            <p className="fine" style={{margin: '8px 0 16px'}}>
+                              Deleting this cleared loan removes it from the client’s dashboard and keeps only remaining loans visible. Its full record will be added to{' '}
+                              <strong>Settings → History of cleared loans</strong>.
+                            </p>
+                            <div style={{display: 'flex', gap: 10}}>
+                              <button
+                                type="button"
+                                className="button secondary full"
+                                onClick={() => close()}
+                                disabled={saving}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                className="button danger full"
+                                disabled={saving}
+                              >
+                                {saving ? 'Moving to history…' : 'Yes, Delete to Cleared History'}
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="delete-outstanding-alert">
+                              <strong>Cannot Delete Yet — Loan Still Active</strong>
+                              <p style={{margin: '6px 0 0'}}>
+                                Loan <strong>#{targetLoan.id.slice(0, 8).toUpperCase()}</strong> for{' '}
+                                <strong>{targetClient?.name || 'Client'}</strong> still has an outstanding balance of{' '}
+                                <strong>{money(targetLoan.balance.total)}</strong> (
+                                {money(targetLoan.balance.principal)} capital +{' '}
+                                {money(targetLoan.balance.interest)} interest).
+                              </p>
+                            </div>
+                            <p className="fine" style={{margin: '12px 0 16px'}}>
+                              Only cleared loans with ₹0.00 remaining balance can be deleted from the client dashboard into{' '}
+                              <strong>Settings → History of cleared loans</strong>.
+                            </p>
+                            <div style={{display: 'flex', gap: 10}}>
+                              <button
+                                type="button"
+                                className="button secondary full"
+                                onClick={() => close()}
+                              >
+                                Close
+                              </button>
+                              <button
+                                type="button"
+                                className="button primary full"
+                                onClick={() => open('payment', targetLoan.client_id, targetLoan.id)}
+                              >
+                                <GetMoneyIcon size={15} /> Record repayment
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </div>
                     );
                   })()}
@@ -4063,7 +4334,7 @@ export default function App() {
                 </>
               )}
               <ErrorText message={formError} />
-              {modal !== 'delete_client' && modal !== 'purge_ledger' && (
+              {modal !== 'delete_client' && modal !== 'delete_loan' && modal !== 'purge_ledger' && (
                 <button
                   type="submit"
                   className="button primary full"
@@ -4715,7 +4986,8 @@ function OwnerLoansWorkspace({
   onSelectClient,
   onGiveMoney,
   onPayment,
-  onEditRate
+  onEditRate,
+  onDeleteLoan
 }: {
   clients: Client[];
   loans: Loan[];
@@ -4728,6 +5000,7 @@ function OwnerLoansWorkspace({
   onGiveMoney: (clientId?: string) => void;
   onPayment: (loan: Loan) => void;
   onEditRate: (loan: Loan) => void;
+  onDeleteLoan: (loan: Loan) => void;
 }) {
   const boxes = summarizeClientLoanBoxes(
     clients,
@@ -4814,6 +5087,7 @@ function OwnerLoansWorkspace({
               owner
               onPayment={onPayment}
               onEditRate={onEditRate}
+              onDeleteLoan={onDeleteLoan}
             />
           </section>
         )}
@@ -4833,6 +5107,7 @@ function OwnerLoansWorkspace({
               owner
               onPayment={onPayment}
               onEditRate={onEditRate}
+              onDeleteLoan={onDeleteLoan}
             />
           </section>
         )}
@@ -5018,7 +5293,8 @@ function LoanCards({
   businessDateValue,
   owner,
   onPayment,
-  onEditRate
+  onEditRate,
+  onDeleteLoan
 }: {
   loans: Loan[];
   clients: Client[];
@@ -5027,6 +5303,7 @@ function LoanCards({
   owner: boolean;
   onPayment: (l: Loan) => void;
   onEditRate?: (l: Loan) => void;
+  onDeleteLoan?: (l: Loan) => void;
 }) {
   const effectiveDate = businessDateValue || businessDate();
   return (
@@ -5074,9 +5351,30 @@ function LoanCards({
                     : ''}
                 </small>
               </div>
-              <span className={'badge ' + (hasAttention && !settled ? 'warm' : '')}>
-                {badgeLabel}
-              </span>
+              <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
+                <span className={'badge ' + (hasAttention && !settled ? 'warm' : '')}>
+                  {badgeLabel}
+                </span>
+                {owner && onDeleteLoan && (
+                  <button
+                    type="button"
+                    className={'loan-delete-icon-btn ' + (settled ? 'is-settled' : 'is-locked')}
+                    title={
+                      settled
+                        ? 'Delete cleared loan to Settings history'
+                        : 'Clear remaining balance before deleting this loan'
+                    }
+                    aria-label={
+                      settled
+                        ? `Delete cleared loan ${l.id.slice(0, 8).toUpperCase()}`
+                        : `Loan ${l.id.slice(0, 8).toUpperCase()} is not yet cleared`
+                    }
+                    onClick={() => onDeleteLoan(l)}
+                  >
+                    <TrashIcon size={14} />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="loan-facts">
               <Fact label="Originally borrowed" value={money(l.original_principal)} />
@@ -5162,6 +5460,15 @@ function LoanCards({
                     onClick={() => onEditRate(l)}
                   >
                     <RefreshIcon size={14} /> Change rate
+                  </button>
+                )}
+                {settled && onDeleteLoan && (
+                  <button
+                    type="button"
+                    className="button danger-outline small"
+                    onClick={() => onDeleteLoan(l)}
+                  >
+                    <TrashIcon size={14} /> Delete cleared loan
                   </button>
                 )}
               </div>

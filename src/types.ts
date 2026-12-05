@@ -103,6 +103,28 @@ export type InterestCharge = {
   amount: number;
 };
 
+export type ClearedLoanHistoryItem = {
+  id: string;
+  client_id: string;
+  customer_code: string;
+  client_name: string;
+  client_phone: string;
+  original_principal: number;
+  monthly_rate: number;
+  terms_code?: LoanTermsCode | string;
+  installment_months?: number | null;
+  installment_frequency?: InstallmentFrequency | null;
+  disbursed_on: string;
+  first_due_on: string;
+  next_due_on: string;
+  cleared_archived_at: string;
+  interest_paid: number;
+  principal_paid: number;
+  total_repaid: number;
+  payments_count: number;
+  last_paid_on: string | null;
+};
+
 export type Payment = {
   id: string;
   loan_id: string;
@@ -140,6 +162,7 @@ export type Workspace = {
   charges: InterestCharge[];
   installments?: LoanInstallment[];
   installment_allocations?: InstallmentAllocation[];
+  archived_loans?: ClearedLoanHistoryItem[];
   refreshed_at: string;
   business_date: string;
 };

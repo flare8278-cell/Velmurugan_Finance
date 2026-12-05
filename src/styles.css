@@ -3896,3 +3896,41 @@ table, .stat strong, .amount, .money, .pill, .allocation strong, .loan-facts str
     min-width: 0;
   }
 }
+
+.loan-delete-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 179, 207, 0.2);
+  background: rgba(15, 29, 46, 0.7);
+  color: var(--text-muted);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.loan-delete-icon-btn.is-settled {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+.loan-delete-icon-btn.is-settled:hover {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #ffffff;
+}
+
+.loan-delete-icon-btn.is-locked:hover {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.text-button.danger-text {
+  color: #fca5a5;
+}
+
+.text-button.danger-text:hover {
+  color: #fecaca;
+}

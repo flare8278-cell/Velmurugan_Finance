@@ -1,6 +1,6 @@
-import type {Workspace} from './types';
-import {money, date, dateTimeIst} from './api';
-import {fromPaise, isLoanClosed, sumMoney, toPaise} from './borrowerLedger';
+import type {Workspace} from './types.ts';
+import {money, date, dateTimeIst} from './api.ts';
+import {fromPaise, isLoanClosed, sumMoney, toPaise} from './borrowerLedger.ts';
 import {createZip, downloadBytes} from './zip.ts';
 
 function escapeXml(unsafe: string): string {
@@ -110,6 +110,7 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
   const loans = data.loans || [];
   const payments = data.payments || [];
   const installments = data.installments || [];
+  const archivedLoans = data.archived_loans || [];
   const activeLoansCount = loans.filter(l => !isLoanClosed(l)).length;
 
   const totalCapital = sumMoney(loans.map(l => l.original_principal || 0));
@@ -259,7 +260,29 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
       })
     )}
 
-    ${xmlPara(`${installments.length > 0 ? '6' : '5'}. COMPLIANCE & TAMPER-EVIDENT RECORD CERTIFICATION`, {bold: true, size: 24, color: '0F1D2E', spaceBefore: 360, spaceAfter: 80})}
+    ${
+      archivedLoans.length > 0
+        ? `${xmlPara(`${installments.length > 0 ? '6' : '5'}. HISTORY OF CLEARED LOANS (${archivedLoans.length} archived)`, {bold: true, size: 26, color: '0F1D2E', spaceBefore: 360, spaceAfter: 120})}
+    ${xmlTable(
+      [
+        {label: 'Client', width: 2200},
+        {label: 'Loan #', width: 1400},
+        {label: 'Disbursed', width: 1500},
+        {label: 'Principal', width: 1900, numeric: true},
+        {label: 'Total Repaid', width: 2000, numeric: true}
+      ],
+      archivedLoans.map(a => [
+        `${a.client_name} (${a.customer_code})`,
+        a.id.slice(0, 6).toUpperCase(),
+        date(a.disbursed_on),
+        money(a.original_principal),
+        money(a.total_repaid)
+      ])
+    )}`
+        : ''
+    }
+
+    ${xmlPara(`${(installments.length > 0 ? 6 : 5) + (archivedLoans.length > 0 ? 1 : 0)}. COMPLIANCE & TAMPER-EVIDENT RECORD CERTIFICATION`, {bold: true, size: 24, color: '0F1D2E', spaceBefore: 360, spaceAfter: 80})}
     ${xmlPara('Every payment receipt recorded in this ledger carries an immutable, tamper-evident record. Payments clear unpaid posted interest first or allocate custom Interest and Capital splits on monthly_remaining_v1 loans, and follow chronological installment schedules on installment_flat_v1, installment_flat_v2, and installment_reducing_v1 loans. Database level Row-Level Security (RLS) ensures full tenant isolation.', {size: 19, color: '334155', spaceAfter: 200})}
 
     <w:sectPr>
