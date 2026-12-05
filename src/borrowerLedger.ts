@@ -257,6 +257,55 @@ export function followingHalfMonthEndYmd(ymd: string): string {
   return formatUtcDateYmd(d);
 }
 
+/**
+ * Adds whole calendar months to `ymd` keeping the same day-of-month
+ * (clamped to the target month's last day for days 29..31).
+ * Matches PostgreSQL `(p_disbursed_on + make_interval(months => k))::date`.
+ */
+export function addMonthsExactDayYmd(ymd: string, monthsToAdd: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((ymd || '').slice(0, 10));
+  if (!m || !Number.isInteger(monthsToAdd)) return '';
+  const startYear = Number(m[1]);
+  const startMonth0 = Number(m[2]) - 1;
+  const startDay = Number(m[3]);
+  const targetTotalMonths = startYear * 12 + startMonth0 + monthsToAdd;
+  const targetYear = Math.floor(targetTotalMonths / 12);
+  const targetMonth0 = ((targetTotalMonths % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(
+    Date.UTC(targetYear, targetMonth0 + 1, 0)
+  ).getUTCDate();
+  const clampedDay = Math.min(startDay, lastDayOfTargetMonth);
+  return formatUtcDateYmd(new Date(Date.UTC(targetYear, targetMonth0, clampedDay)));
+}
+
+/**
+ * Adds exact calendar days to `ymd` in UTC.
+ * Matches PostgreSQL `(p_disbursed_on + days_to_add)::date`.
+ */
+export function addDaysYmd(ymd: string, daysToAdd: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((ymd || '').slice(0, 10));
+  if (!m || !Number.isInteger(daysToAdd)) return '';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + daysToAdd));
+  return formatUtcDateYmd(d);
+}
+
+/**
+ * Computes the scheduled due date for `installment_flat_v2` installment `installmentNumber1Based`
+ * (`1..totalCount`) directly from the loan's `disbursedOn` date:
+ * - `'monthly'`: same day each month (`disbursedOn + installmentNumber1Based months`)
+ * - `'semimonthly'`: exact +15 days steps (`disbursedOn + installmentNumber1Based * 15 days`)
+ */
+export function getInstallmentScheduledDueOnYmd(
+  disbursedOn: string,
+  installmentNumber1Based: number,
+  frequency: 'monthly' | 'semimonthly' = 'monthly'
+): string {
+  if (!Number.isInteger(installmentNumber1Based) || installmentNumber1Based < 1) return '';
+  return frequency === 'semimonthly'
+    ? addDaysYmd(disbursedOn, installmentNumber1Based * 15)
+    : addMonthsExactDayYmd(disbursedOn, installmentNumber1Based);
+}
+
 export function estimateMonthlyInterestPaise(
   loan: Pick<Loan, 'balance'> & {monthly_rate?: number}
 ): number {

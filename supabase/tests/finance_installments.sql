@@ -461,7 +461,7 @@ begin
   v_c3 := public.finance_create_client('INST003', 'Installment V2 Client');
 
   -- 10,000 at 4%/month for 10 months = 40% total (14,000), Monthly (10 installments of 1,400),
-  -- disbursed on 24th -> first due at end of following month (never 24th)
+  -- disbursed on 24th -> 24th of each month (2025-12-24, 2026-01-24, 2026-02-24)
   v_loan_m := public.finance_disburse_installments_v2(
     '00000000-0000-0000-0000-000000000340',
     v_c3,
@@ -483,12 +483,12 @@ begin
     into v_dates
     from public.finance_loan_installments
     where loan_id = v_loan_m and installment_number <= 3;
-  if v_dates <> '2025-12-31,2026-01-31,2026-02-28' then
+  if v_dates <> '2025-12-24,2026-01-24,2026-02-24' then
     raise exception 'TEST FAIL: v2 monthly due dates from 24th mismatch: %', v_dates;
   end if;
 
   -- 10,000 at 4%/month for 10 months = 40% total (14,000), Every 15 days -> 20 installments of 700,
-  -- disbursed on 24th -> 15th & end of month (never 24th)
+  -- disbursed on 24th -> exact +15 day steps
   v_loan_s := public.finance_disburse_installments_v2(
     '00000000-0000-0000-0000-000000000341',
     v_c3,
@@ -516,7 +516,7 @@ begin
     into v_dates
     from public.finance_loan_installments
     where loan_id = v_loan_s and installment_number <= 6;
-  if v_dates <> '2025-12-15,2025-12-31,2026-01-15,2026-01-31,2026-02-15,2026-02-28' then
+  if v_dates <> '2025-12-09,2025-12-24,2026-01-08,2026-01-23,2026-02-07,2026-02-22' then
     raise exception 'TEST FAIL: v2 semimonthly due dates from 24th mismatch: %', v_dates;
   end if;
 
@@ -540,7 +540,7 @@ begin
     if sqlerrm not like '%payload mismatch%' then raise; end if;
   end;
 
-  -- 5%/mo for 24 months = 120% total (> 100%) on semimonthly schedule + day <= 15 check (2025-12-03 -> 2025-12-31, 2026-01-15...)
+  -- 5%/mo for 24 months = 120% total (> 100%) on semimonthly schedule (+15d from 2025-12-03 -> 2025-12-18, 2026-01-02, 2026-01-17)
   v_loan_high := public.finance_disburse_installments_v2(
     '00000000-0000-0000-0000-000000000342',
     v_c3,
@@ -562,7 +562,7 @@ begin
     into v_dates
     from public.finance_loan_installments
     where loan_id = v_loan_high and installment_number <= 3;
-  if v_dates <> '2025-12-31,2026-01-15,2026-01-31' then
+  if v_dates <> '2025-12-18,2026-01-02,2026-01-17' then
     raise exception 'TEST FAIL: v2 semimonthly from 3rd mismatch: %', v_dates;
   end if;
 

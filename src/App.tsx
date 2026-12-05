@@ -67,12 +67,11 @@ import {
   allocateLoanInterestCharges,
   buildReceiptHtml,
   estimateMonthlyInterestPaise,
-  followingHalfMonthEndYmd,
-  followingMonthEndYmd,
   formatReceiptFilename,
   fromPaise,
   getExpectedInstallmentCount,
   getInstallmentReceipts,
+  getInstallmentScheduledDueOnYmd,
   getInstallmentTotalRatePercent,
   getLoanPayments,
   isFlatInstallmentLoan,
@@ -3589,7 +3588,7 @@ export default function App() {
                           aria-pressed={loanInstallmentFrequency === 'monthly'}
                           onClick={() => setLoanInstallmentFrequency('monthly')}
                         >
-                          Monthly (month end)
+                          Monthly (same date)
                         </button>
                         <button
                           type="button"
@@ -3600,7 +3599,7 @@ export default function App() {
                           aria-pressed={loanInstallmentFrequency === 'semimonthly'}
                           onClick={() => setLoanInstallmentFrequency('semimonthly')}
                         >
-                          Every 15 days (15th &amp; month end)
+                          Every 15 days (+15 days)
                         </button>
                       </div>
                     </div>
@@ -3676,16 +3675,15 @@ export default function App() {
                           previewErr = (err as Error).message;
                         }
                       }
-                      const advanceDue = isSemimonthly
-                        ? followingHalfMonthEndYmd
-                        : followingMonthEndYmd;
-                      let dueCursor = advanceDue(loanDateDraft);
                       const scheduleWithDates = schedule
-                        ? schedule.map(row => {
-                            const rowDue = dueCursor;
-                            dueCursor = advanceDue(dueCursor);
-                            return {...row, dueOn: rowDue};
-                          })
+                        ? schedule.map((row, idx) => ({
+                            ...row,
+                            dueOn: getInstallmentScheduledDueOnYmd(
+                              loanDateDraft,
+                              idx + 1,
+                              loanInstallmentFrequency
+                            )
+                          }))
                         : [];
                       const totalInt = schedule
                         ? schedule.reduce((s, r) => s + r.interest, 0)
@@ -3724,7 +3722,7 @@ export default function App() {
                                   <strong>
                                     {mNum} {mNum === 1 ? 'month' : 'months'} · {schedule.length}{' '}
                                     {schedule.length === 1 ? 'installment' : 'installments'} (
-                                    {isSemimonthly ? '15th & month end' : 'Month end'})
+                                    {isSemimonthly ? 'Every 15 days' : 'Monthly on same date'})
                                   </strong>
                                 </div>
                                 <div className="repayment-row">
@@ -3788,7 +3786,7 @@ export default function App() {
                   <label className="checkbox">
                     <input type="checkbox" name="approve" required />
                     {loanTermsMode === 'installment_flat_v2'
-                      ? `I confirm the frozen installment schedule above (${loanRateDraft || '0'}%/mo × ${loanMonthsDraft || '0'} months = ${Number((Number(loanRateDraft || 0) * Number(loanMonthsDraft || 0)).toFixed(4))}% total interest on original principal; due ${loanInstallmentFrequency === 'semimonthly' ? 'on the 15th and month end' : 'at month end'}); payments allocate chronologically across unpaid installments, clearing interest before principal.`
+                      ? `I confirm the frozen installment schedule above (${loanRateDraft || '0'}%/mo × ${loanMonthsDraft || '0'} months = ${Number((Number(loanRateDraft || 0) * Number(loanMonthsDraft || 0)).toFixed(4))}% total interest on original principal; due ${loanInstallmentFrequency === 'semimonthly' ? 'every 15 days from Date given' : 'monthly on the same date from Date given'}); payments allocate chronologically across unpaid installments, clearing interest before principal.`
                       : 'I confirm monthly simple interest on remaining principal; first interest due at the next month’s end; payments clear interest first; no compounding or extra late penalty.'}
                   </label>
                   <p className="fine">
@@ -5435,7 +5433,7 @@ function LoanCards({
             </div>
             <p className="fine">
               {monthlyRateFlatMode
-                ? `Frozen installment schedule (${l.monthly_rate}%/mo × ${l.installment_months} months = ${getInstallmentTotalRatePercent(l)}% total; due ${semimonthlyMode ? 'on 15th & month end' : 'at month end'}); payments allocate chronologically, clearing interest before principal.`
+                ? `Frozen installment schedule (${l.monthly_rate}%/mo × ${l.installment_months} months = ${getInstallmentTotalRatePercent(l)}% total; due ${semimonthlyMode ? 'every 15 days' : 'monthly'} per frozen schedule); payments allocate chronologically, clearing interest before principal.`
                 : flatInstallmentMode
                 ? 'Frozen total-interest installment schedule: one-time interest applied to original principal; payments allocate across installments chronologically, clearing interest before principal.'
                 : installmentMode
@@ -6445,7 +6443,7 @@ function BorrowerLoansView({
             <strong>Terms ({activeLoan.terms_code || 'installment_flat_v1'}):</strong>
             <span>
               {isMonthlyRateFlat
-                ? ` Frozen installment schedule (${activeLoan.monthly_rate}%/month × ${monthsCount} months = ${totalRatePct}% total interest on original principal; due ${isSemi ? 'on the 15th and month end' : 'at month end'}): payments allocate chronologically across installments, clearing interest before principal on each installment.`
+                ? ` Frozen installment schedule (${activeLoan.monthly_rate}%/month × ${monthsCount} months = ${totalRatePct}% total interest on original principal; due ${isSemi ? 'every 15 days' : 'monthly'} per frozen schedule): payments allocate chronologically across installments, clearing interest before principal on each installment.`
                 : isFlat
                 ? ` Frozen total-interest schedule (${activeLoan.monthly_rate}% applied once to original principal): payments allocate chronologically across installments, clearing interest before principal on each installment.`
                 : ' Frozen reducing-balance schedule: payments allocate chronologically across installments, clearing interest before principal on each installment.'}

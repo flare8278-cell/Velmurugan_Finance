@@ -63,7 +63,9 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
   assert.match(appCode, /allocateLoanInstallments\(/, 'Loans must allocate persisted installment schedules');
   assert.match(appCode, /calculateMonthlyRateInstallments\(/, 'Owner disbursement must preview monthly-rate installment schedule');
   assert.match(appCode, /Monthly interest rate \(%\)/, 'Owner disbursement must label rate as Monthly interest rate (%)');
-  assert.match(appCode, /Every 15 days \(15th &amp; month end\)/, 'Owner disbursement must offer 15-day installment schedule');
+  assert.match(appCode, /Every 15 days \(\+15 days\)/, 'Owner disbursement must offer 15-day installment schedule');
+  assert.match(appCode, /Monthly \(same date\)/, 'Owner disbursement must offer same-date monthly installment schedule');
+  assert.match(appCode, /getInstallmentScheduledDueOnYmd\(/, 'Owner disbursement must preview installment due dates directly from Date given');
   assert.match(appCode, /finance_disburse_installments_v2/, 'Owner loan disbursement must invoke finance_disburse_installments_v2 for installment loans');
   assert.match(appCode, /getLoanPayments\(/, 'Loans detail must filter paid history per loan');
   assert.match(appCode, /getInstallmentReceipts\(/, 'Paid installment rows must resolve contributing receipts via installment allocations');

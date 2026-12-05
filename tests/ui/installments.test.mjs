@@ -6,9 +6,12 @@ import {
   calculateMonthlyRateInstallments
 } from '../../src/installments.ts';
 import {
+  addDaysYmd,
+  addMonthsExactDayYmd,
   followingHalfMonthEndYmd,
   followingMonthEndYmd,
   getExpectedInstallmentCount,
+  getInstallmentScheduledDueOnYmd,
   getInstallmentTotalRatePercent,
   isInstallmentLoan,
   isMonthlyRateFlatInstallmentLoan,
@@ -175,4 +178,43 @@ test('monthly and 15-day due dates always land on month-end or 15th/month-end (n
   assert.equal(isSemimonthlyInstallmentLoan(v2SemiLoan), true);
   assert.equal(getInstallmentTotalRatePercent(v2SemiLoan), 40);
   assert.equal(getExpectedInstallmentCount(v2SemiLoan), 20);
+});
+
+test('installment_flat_v2 exact-date scheduling: monthly uses same calendar date and semimonthly adds exact 15-day steps', () => {
+  // User examples:
+  // Disbursed 20 Dec -> next monthly installment is 20 Jan, 20 Feb, 20 Mar
+  assert.deepEqual(
+    [1, 2, 3].map(n => getInstallmentScheduledDueOnYmd('2026-12-20', n, 'monthly')),
+    ['2027-01-20', '2027-02-20', '2027-03-20']
+  );
+
+  // Disbursed 21 Dec -> 21 Jan; Disbursed 11 Oct -> 11 Nov, 11 Dec
+  assert.equal(getInstallmentScheduledDueOnYmd('2026-12-21', 1, 'monthly'), '2027-01-21');
+  assert.deepEqual(
+    [1, 2, 3].map(n => getInstallmentScheduledDueOnYmd('2026-10-11', n, 'monthly')),
+    ['2026-11-11', '2026-12-11', '2027-01-11']
+  );
+
+  // Clamping short months without losing anchor day 31 -> Feb 28 (or Feb 29 leap year) -> Mar 31
+  assert.deepEqual(
+    [1, 2, 3].map(n => addMonthsExactDayYmd('2026-01-31', n)),
+    ['2026-02-28', '2026-03-31', '2026-04-30']
+  );
+  assert.deepEqual(
+    [1, 2].map(n => addMonthsExactDayYmd('2028-01-31', n)),
+    ['2028-02-29', '2028-03-31']
+  );
+
+  // Every 15 days: exact +15 day steps from Date given (20 Dec -> 4 Jan -> 19 Jan -> 3 Feb -> 18 Feb)
+  assert.deepEqual(
+    [1, 2, 3, 4].map(n => getInstallmentScheduledDueOnYmd('2026-12-20', n, 'semimonthly')),
+    ['2027-01-04', '2027-01-19', '2027-02-03', '2027-02-18']
+  );
+  assert.deepEqual(
+    [1, 2, 3].map(n => addDaysYmd('2026-12-05', n * 15)),
+    ['2026-12-20', '2027-01-04', '2027-01-19']
+  );
+
+  // Confirm monthly simple interest (monthly_remaining_v1) month-end helper remains unchanged
+  assert.equal(followingMonthEndYmd('2026-10-11'), '2026-11-30');
 });
