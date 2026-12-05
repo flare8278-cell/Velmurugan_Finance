@@ -9,7 +9,6 @@ import type {
 import {
   allocateLoanInstallments,
   allocateLoanInterestCharges,
-  estimateMonthlyInterestPaise,
   fromPaise,
   getExpectedInstallmentCount,
   getInstallmentTotalRatePercent,
@@ -148,9 +147,10 @@ type ClientBucket = {
 
 function formatShortDate(ymd: string): string {
   if (!ymd) return '—';
-  const d = new Date(ymd.length === 10 ? ymd + 'T12:00:00' : ymd);
+  const d = new Date(ymd.length === 10 ? ymd + 'T12:00:00Z' : ymd);
   if (Number.isNaN(d.getTime())) return ymd;
   return d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     day: '2-digit',
     month: 'short',
     year: 'numeric'
@@ -249,8 +249,8 @@ function evaluateLoanEntry(
       statusLabel = 'UPCOMING';
     }
   } else {
-    estNextInterestPaise = closed ? 0 : estimateMonthlyInterestPaise(loan);
     const ledger = allocateLoanInterestCharges(loan, charges, loanPayments, businessDate);
+    estNextInterestPaise = closed ? 0 : ledger.upcomingInterestEstimatePaise;
     const earliestUnpaid = ledger.rowsChronological.find(r => !r.isPaid);
     const hasOverdue = ledger.rowsChronological.some(r => r.isOverdue);
     const hasDueToday = ledger.rowsChronological.some(r => r.isDueToday);
@@ -352,9 +352,18 @@ function loanMatchesFilter(entry: Omit<OverviewSheetLoanRow, 'sNo' | 'loanIndexI
   }
   switch (filter) {
     case 'unpaid_interest':
-      return entry.interestUnpaidPaise > 0;
+      return (
+        entry.interestUnpaidPaise > 0 ||
+        entry.statusKind === 'overdue' ||
+        entry.statusKind === 'due_today'
+      );
     case 'paid_interest':
-      return !entry.closed && entry.interestUnpaidPaise === 0;
+      return (
+        !entry.closed &&
+        entry.interestUnpaidPaise === 0 &&
+        entry.statusKind !== 'overdue' &&
+        entry.statusKind !== 'due_today'
+      );
     case 'active':
       return !entry.closed;
     case 'closed':
@@ -462,7 +471,6 @@ export function buildOverviewExcelSheet(
     let clientActiveCount = 0;
     let clientOverdue = false;
     let clientDueToday = false;
-    let earliestDueDate = '';
 
     for (const entry of evaluated) {
       totalOriginalPrincipalPaise += entry.originalPrincipalPaise;
@@ -482,13 +490,13 @@ export function buildOverviewExcelSheet(
       } else {
         activeLoansCount++;
         clientActiveCount++;
-        if (entry.interestUnpaidPaise > 0) unpaidLoansCount++;
-        else paidLoansCount++;
+        if (entry.interestUnpaidPaise > 0 || entry.statusKind === 'overdue' || entry.statusKind === 'due_today') {
+          unpaidLoansCount++;
+        } else {
+          paidLoansCount++;
+        }
         if (entry.statusKind === 'overdue') clientOverdue = true;
         if (entry.statusKind === 'due_today') clientDueToday = true;
-        if (entry.dueDate && (!earliestDueDate || entry.dueDate < earliestDueDate)) {
-          earliestDueDate = entry.dueDate;
-        }
       }
     }
 
@@ -496,9 +504,9 @@ export function buildOverviewExcelSheet(
       noLoanMembersCount++;
     } else {
       borrowersWithLoansCount++;
-      if (clientUnpaid > 0) {
+      if (clientOverdue) overdueMembersCount++;
+      if (clientUnpaid > 0 || clientOverdue || clientDueToday) {
         unpaidInterestMembersCount++;
-        if (clientOverdue) overdueMembersCount++;
       } else if (clientActiveCount > 0) {
         paidInterestMembersCount++;
       } else {
@@ -528,6 +536,11 @@ export function buildOverviewExcelSheet(
       isLastForClient: idx === filtered.length - 1
     }));
 
+    const filteredEarliestDueDate = filtered.reduce((best, r) => {
+      if (r.closed || !r.dueDate) return best;
+      return !best || r.dueDate < best ? r.dueDate : best;
+    }, '');
+
     buckets.push({
       client,
       allLoanEntries: finalizedEntries,
@@ -537,7 +550,7 @@ export function buildOverviewExcelSheet(
       clientTotalBalancePaise: filtered.reduce((n, r) => n + r.totalBalancePaise, 0),
       hasOverdue: filtered.some(r => r.statusKind === 'overdue'),
       hasDueToday: filtered.some(r => r.statusKind === 'due_today'),
-      earliestDueDate
+      earliestDueDate: filteredEarliestDueDate
     });
   }
 
@@ -967,6 +980,15 @@ export function buildOverviewXlsx(model: OverviewExcelSheetModel): Uint8Array {
 
   const lastRow = rowNum;
   const lastTableRow = Math.max(6, lastRow - 1);
+  const kpiMergeRefs = kpiPairs.flatMap((_, idx) => {
+    const startCol = colLetter(idx * 2);
+    const endCol = colLetter(idx * 2 + 1);
+    return [`${startCol}3:${endCol}3`, `${startCol}4:${endCol}4`];
+  });
+  const mergeRefs = ['A1:Q1', 'A2:Q2', ...kpiMergeRefs];
+  const mergeCellsXml = `<mergeCells count="${mergeRefs.length}">${mergeRefs
+    .map(ref => `<mergeCell ref="${ref}"/>`)
+    .join('')}</mergeCells>`;
 
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -980,6 +1002,7 @@ export function buildOverviewXlsx(model: OverviewExcelSheetModel): Uint8Array {
   <sheetFormatPr defaultRowHeight="20"/>
   <cols>${colsXml}</cols>
   <sheetData>${rowXmls.join('')}</sheetData>
+  ${mergeCellsXml}
   <autoFilter ref="A6:Q${lastTableRow}"/>
   <pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.2" footer="0.2"/>
   <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>

@@ -29,6 +29,7 @@ export function VaultPanel({
   const [recovery, setRecovery] = useState('');
   const [records, setRecords] = useState<Record<string, Record<string, string>>>({});
   const [notesDrafts, setNotesDrafts] = useState<Record<string, string>>({});
+  const [failedIds, setFailedIds] = useState<string[]>([]);
 
   const decryptSeq = useRef(0);
   const mountedRef = useRef(true);
@@ -42,6 +43,7 @@ export function VaultPanel({
     setKey(null);
     setRecords({});
     setNotesDrafts({});
+    setFailedIds([]);
     setRecordsReady(false);
     setLoadingRecords(false);
     setRecovery('');
@@ -61,6 +63,7 @@ export function VaultPanel({
       dirtyDraftsRef.current.clear();
       setRecords({});
       setNotesDrafts({});
+      setFailedIds([]);
       setRecordsReady(false);
       setLoadingRecords(false);
       setRecovery('');
@@ -86,19 +89,20 @@ export function VaultPanel({
       if (seq !== decryptSeq.current || !mountedRef.current || keyRef.current !== key) return;
 
       const out: Record<string, Record<string, string>> = {};
-      let failures = 0;
+      const failed: string[] = [];
       for (const item of items) {
         if (seq !== decryptSeq.current || !mountedRef.current || keyRef.current !== key) return;
         try {
           out[item.client_id] = await decryptWalletRecord(key, item.client_id, item.envelope);
         } catch (e) {
-          failures++;
+          failed.push(item.client_id);
           console.error('Failed to decrypt record for client ' + item.client_id, e);
         }
       }
       if (seq !== decryptSeq.current || !mountedRef.current || keyRef.current !== key) return;
 
       setRecords(out);
+      setFailedIds(failed);
       setNotesDrafts(prev => {
         const next: Record<string, string> = {};
         for (const [cid, rec] of Object.entries(out)) {
@@ -112,9 +116,9 @@ export function VaultPanel({
         return next;
       });
       setRecordsReady(true);
-      if (failures > 0) {
+      if (failed.length > 0) {
         setError(
-          `Warning: ${failures} client record(s) could not be decrypted. The vault key or data may have changed.`
+          `Warning: ${failed.length} client record(s) could not be decrypted. Saving is disabled for those rows so existing credentials are not overwritten.`
         );
       }
     } catch (e) {
@@ -160,6 +164,7 @@ export function VaultPanel({
           p_expected_updated_at: row.updated_at
         });
         setRow(saved);
+        setRecoveryMode(false);
         setKey(result.key);
       } else {
         const key = await unlockVault(String(f.get('password')), row.envelope);
@@ -244,7 +249,10 @@ export function VaultPanel({
             <button
               type="button"
               className="text-button"
-              onClick={() => setRecoveryMode(!recoveryMode)}
+              onClick={() => {
+                setRecoveryMode(!recoveryMode);
+                setError('');
+              }}
             >
               {recoveryMode ? 'Use wallet password' : 'Use recovery code'}
             </button>
@@ -292,7 +300,9 @@ export function VaultPanel({
             ) : !recordsReady && loadingRecords ? (
               <p className="empty">Decrypting your saved client records…</p>
             ) : (
-              clients.map(c => (
+              clients.map(c => {
+                const isCorrupt = failedIds.includes(c.id);
+                return (
                 <details key={c.id} className="wallet-record">
                   <summary>
                     {c.name}
@@ -301,7 +311,7 @@ export function VaultPanel({
                   <form
                     onSubmit={async e => {
                       e.preventDefault();
-                      if (!recordsReady) return;
+                      if (!recordsReady || isCorrupt) return;
                       setBusy(true);
                       setError('');
                       try {
@@ -329,6 +339,9 @@ export function VaultPanel({
                       }
                     }}
                   >
+                    {isCorrupt && (
+                      <ErrorText message="This client's existing encrypted record could not be decrypted. Saving is disabled so stored credentials are preserved." />
+                    )}
                     {records[c.id]?.password && (
                       <label>
                         Client login password
@@ -347,6 +360,7 @@ export function VaultPanel({
                       Private notes
                       <textarea
                         name="notes"
+                        disabled={busy || !recordsReady || isCorrupt}
                         value={notesDrafts[c.id] ?? records[c.id]?.notes ?? ''}
                         onChange={e => {
                           const nextVal = e.currentTarget.value;
@@ -356,7 +370,7 @@ export function VaultPanel({
                         maxLength={20000}
                       />
                     </label>
-                    <button type="submit" className="button secondary" disabled={busy || !recordsReady}>
+                    <button type="submit" className="button secondary" disabled={busy || !recordsReady || isCorrupt}>
                       Save encrypted notes
                     </button>
                     <small>
@@ -364,7 +378,8 @@ export function VaultPanel({
                     </small>
                   </form>
                 </details>
-              ))
+                );
+              })
             )}
             <ErrorText message={error} />
           </section>

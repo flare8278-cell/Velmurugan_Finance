@@ -1,6 +1,6 @@
 import type {Workspace} from './types';
-import {money, date} from './api';
-import {fromPaise, sumMoney, toPaise} from './borrowerLedger';
+import {money, date, dateTimeIst} from './api';
+import {fromPaise, isLoanClosed, sumMoney, toPaise} from './borrowerLedger';
 import {createZip, downloadBytes} from './zip.ts';
 
 function escapeXml(unsafe: string): string {
@@ -24,34 +24,44 @@ function xmlPara(
   const pPr = align || spacing ? `<w:pPr>${align}${spacing}</w:pPr>` : '';
 
   const bold = opts.bold ? '<w:b/>' : '';
-  const size = opts.size ? `<w:sz w:val="${opts.size}"/>` : '';
   const color = opts.color ? `<w:color w:val="${opts.color}"/>` : '';
-  const rPr = bold || size || color ? `<w:rPr>${bold}${size}${color}</w:rPr>` : '';
+  const size = opts.size ? `<w:sz w:val="${opts.size}"/>` : '';
+  const rPr = bold || color || size ? `<w:rPr>${bold}${color}${size}</w:rPr>` : '';
 
   return `<w:p>${pPr}<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
 }
 
-function xmlTableCell(text: string, width: number, isHeader = false, isNumeric = false): string {
-  const bg = isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="0F1D2E"/>' : '<w:shd w:val="clear" w:color="auto" w:fill="070E17"/>';
-  const color = isHeader ? '7DD3FC' : 'F0F6FC';
+function xmlTableCell(
+  text: string,
+  width: number,
+  isHeader = false,
+  isNumeric = false,
+  rowIndex = 0
+): string {
+  const bg = isHeader
+    ? '<w:shd w:val="clear" w:color="auto" w:fill="0F1D2E"/>'
+    : rowIndex % 2 === 1
+    ? '<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>'
+    : '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>';
+  const color = isHeader ? 'FFFFFF' : '0F172A';
   const bold = isHeader ? '<w:b/>' : '';
   const align = isNumeric ? 'right' : 'left';
   return `
     <w:tc>
       <w:tcPr>
         <w:tcW w:w="${width}" w:type="dxa"/>
-        ${bg}
         <w:tcMar>
           <w:top w:w="120" w:type="dxa"/>
-          <w:bottom w:w="120" w:type="dxa"/>
           <w:left w:w="160" w:type="dxa"/>
+          <w:bottom w:w="120" w:type="dxa"/>
           <w:right w:w="160" w:type="dxa"/>
         </w:tcMar>
+        ${bg}
       </w:tcPr>
       <w:p>
         <w:pPr><w:jc w:val="${align}"/></w:pPr>
         <w:r>
-          <w:rPr>${bold}<w:sz w:val="20"/><w:color w:val="${color}"/></w:rPr>
+          <w:rPr>${bold}<w:color w:val="${color}"/><w:sz w:val="20"/></w:rPr>
           <w:t xml:space="preserve">${escapeXml(text)}</w:t>
         </w:r>
       </w:p>
@@ -59,31 +69,34 @@ function xmlTableCell(text: string, width: number, isHeader = false, isNumeric =
 }
 
 function xmlTable(headers: {label: string; width: number; numeric?: boolean}[], rows: string[][]): string {
+  const gridCols = headers.map(h => `<w:gridCol w:w="${h.width}"/>`).join('');
   let xml = `
   <w:tbl>
     <w:tblPr>
       <w:tblW w:w="0" w:type="auto"/>
       <w:tblBorders>
-        <w:top w:val="single" w:sz="6" w:space="0" w:color="23405A"/>
-        <w:bottom w:val="single" w:sz="6" w:space="0" w:color="23405A"/>
-        <w:insideH w:val="single" w:sz="4" w:space="0" w:color="162A42"/>
-        <w:insideV w:val="none"/>
+        <w:top w:val="single" w:sz="8" w:space="0" w:color="0F1D2E"/>
         <w:left w:val="none"/>
+        <w:bottom w:val="single" w:sz="8" w:space="0" w:color="0F1D2E"/>
         <w:right w:val="none"/>
+        <w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
+        <w:insideV w:val="none"/>
       </w:tblBorders>
     </w:tblPr>
+    <w:tblGrid>${gridCols}</w:tblGrid>
     <w:tr>`;
 
   for (const h of headers) {
-    xml += xmlTableCell(h.label, h.width, true, h.numeric);
+    xml += xmlTableCell(h.label, h.width, true, h.numeric, 0);
   }
   xml += '</w:tr>';
 
-  for (const row of rows) {
+  for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
+    const row = rows[rowIdx];
     xml += '<w:tr>';
     for (let i = 0; i < row.length; i++) {
       const h = headers[i];
-      xml += xmlTableCell(row[i] || '', h ? h.width : 2000, false, h ? h.numeric : false);
+      xml += xmlTableCell(row[i] || '', h ? h.width : 2000, false, h ? h.numeric : false, rowIdx);
     }
     xml += '</w:tr>';
   }
@@ -97,6 +110,7 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
   const loans = data.loans || [];
   const payments = data.payments || [];
   const installments = data.installments || [];
+  const activeLoansCount = loans.filter(l => !isLoanClosed(l)).length;
 
   const totalCapital = sumMoney(loans.map(l => l.original_principal || 0));
   const totalPrincipalDue = sumMoney(loans.map(l => l.balance?.principal || 0));
@@ -115,15 +129,15 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
   let doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
-    ${xmlPara('VELMURUGAN CAPITAL', {bold: true, size: 40, color: '0EA5E9', spaceAfter: 80})}
-    ${xmlPara('Executive Business Ledger & Comprehensive Financial Archive', {bold: true, size: 28, color: 'F0CC87', spaceAfter: 200})}
-    ${xmlPara(`Archive Generated: ${new Date().toLocaleDateString('en-IN', {year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'})}`, {size: 20, color: 'A9B9CB', spaceAfter: 60})}
-    ${xmlPara('Classification: Confidential Executive Audit & Compliance Ledger', {bold: true, size: 20, color: '7DD3FC', spaceAfter: 240})}
+    ${xmlPara('VELMURUGAN CAPITAL', {bold: true, size: 40, color: '0F1D2E', spaceAfter: 80})}
+    ${xmlPara('Executive Business Ledger & Comprehensive Financial Archive', {bold: true, size: 28, color: '1E3A5F', spaceAfter: 200})}
+    ${xmlPara(`Archive Generated: ${dateTimeIst(data.refreshed_at || new Date().toISOString())}`, {size: 20, color: '334155', spaceAfter: 60})}
+    ${xmlPara('Classification: Confidential Executive Audit & Compliance Ledger', {bold: true, size: 20, color: '0369A1', spaceAfter: 240})}
 
-    ${xmlPara('SECURITY & CREDENTIAL EXCLUSION GUARANTEE', {bold: true, size: 22, color: '38BDF8', spaceBefore: 200, spaceAfter: 80})}
-    ${xmlPara('In compliance with zero-knowledge financial security standards, this document contains purely operational accounting balances and transaction receipts. All customer authentication credentials, master password hashes, zero-knowledge secret vault ciphertext, and recovery phrases are explicitly excluded from this export and remain preserved on server infrastructure.', {size: 19, color: 'A9B9CB', spaceAfter: 280})}
+    ${xmlPara('SECURITY & CREDENTIAL EXCLUSION GUARANTEE', {bold: true, size: 22, color: '0369A1', spaceBefore: 200, spaceAfter: 80})}
+    ${xmlPara('In compliance with zero-knowledge financial security standards, this document contains purely operational accounting balances and transaction receipts. All customer authentication credentials, master password hashes, zero-knowledge secret vault ciphertext, and recovery phrases are explicitly excluded from this export and remain preserved on server infrastructure.', {size: 19, color: '334155', spaceAfter: 280})}
 
-    ${xmlPara('1. EXECUTIVE FINANCIAL SUMMARY', {bold: true, size: 26, color: '0EA5E9', spaceBefore: 200, spaceAfter: 120})}
+    ${xmlPara('1. EXECUTIVE FINANCIAL SUMMARY', {bold: true, size: 26, color: '0F1D2E', spaceBefore: 200, spaceAfter: 120})}
     ${xmlTable(
       [
         {label: 'Metric / Financial Indicator', width: 5500},
@@ -135,11 +149,11 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
         ['Active Principal Balance Outstanding', money(totalPrincipalDue)],
         ['Unpaid Accrued Interest Balance', money(totalInterestDue)],
         ['Total Verified Repayment Collections', money(totalRepaid)],
-        ['Active Loan Contracts', `${loans.length} active loan accounts`]
+        ['Active Loan Contracts', `${activeLoansCount} active (${loans.length} total)`]
       ]
     )}
 
-    ${xmlPara('2. CLIENT PORTFOLIO DIRECTORY', {bold: true, size: 26, color: '0EA5E9', spaceBefore: 360, spaceAfter: 120})}
+    ${xmlPara('2. CLIENT PORTFOLIO DIRECTORY', {bold: true, size: 26, color: '0F1D2E', spaceBefore: 360, spaceAfter: 120})}
     ${xmlTable(
       [
         {label: 'Code', width: 1400},
@@ -161,7 +175,7 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
       })
     )}
 
-    ${xmlPara('3. LOAN REGISTRY', {bold: true, size: 26, color: '0EA5E9', spaceBefore: 360, spaceAfter: 120})}
+    ${xmlPara('3. LOAN REGISTRY', {bold: true, size: 26, color: '0F1D2E', spaceBefore: 360, spaceAfter: 120})}
     ${xmlTable(
       [
         {label: 'Loan #', width: 1400},
@@ -195,7 +209,7 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
 
     ${
       installments.length > 0
-        ? `${xmlPara(`4. FROZEN INSTALLMENT SCHEDULES (${installmentLoansCount} installment loans)`, {bold: true, size: 26, color: '0EA5E9', spaceBefore: 360, spaceAfter: 120})}
+        ? `${xmlPara(`4. FROZEN INSTALLMENT SCHEDULES (${installmentLoansCount} installment loans)`, {bold: true, size: 26, color: '0F1D2E', spaceBefore: 360, spaceAfter: 120})}
     ${xmlTable(
       [
         {label: 'Loan / Inst #', width: 2000},
@@ -223,7 +237,7 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
         : ''
     }
 
-    ${xmlPara(`${installments.length > 0 ? '5' : '4'}. PAYMENT & REPAYMENT RECEIPTS LEDGER`, {bold: true, size: 26, color: '0EA5E9', spaceBefore: 360, spaceAfter: 120})}
+    ${xmlPara(`${installments.length > 0 ? '5' : '4'}. PAYMENT & REPAYMENT RECEIPTS LEDGER`, {bold: true, size: 26, color: '0F1D2E', spaceBefore: 360, spaceAfter: 120})}
     ${xmlTable(
       [
         {label: 'Receipt #', width: 1600},
@@ -245,8 +259,8 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
       })
     )}
 
-    ${xmlPara(`${installments.length > 0 ? '6' : '5'}. COMPLIANCE & TAMPER-EVIDENT RECORD CERTIFICATION`, {bold: true, size: 24, color: '0EA5E9', spaceBefore: 360, spaceAfter: 80})}
-    ${xmlPara('Every payment receipt recorded in this ledger carries an immutable, tamper-evident record. Payments follow interest-first clearance according to monthly_remaining_v1, installment_flat_v1, installment_flat_v2, and frozen installment_reducing_v1 schedules. Database level Row-Level Security (RLS) ensures full tenant isolation and cryptographic verification.', {size: 19, color: 'A9B9CB', spaceAfter: 200})}
+    ${xmlPara(`${installments.length > 0 ? '6' : '5'}. COMPLIANCE & TAMPER-EVIDENT RECORD CERTIFICATION`, {bold: true, size: 24, color: '0F1D2E', spaceBefore: 360, spaceAfter: 80})}
+    ${xmlPara('Every payment receipt recorded in this ledger carries an immutable, tamper-evident record. Payments clear unpaid posted interest first or allocate custom Interest and Capital splits on monthly_remaining_v1 loans, and follow chronological installment schedules on installment_flat_v1, installment_flat_v2, and installment_reducing_v1 loans. Database level Row-Level Security (RLS) ensures full tenant isolation.', {size: 19, color: '334155', spaceAfter: 200})}
 
     <w:sectPr>
       <w:pgSz w:w="12240" w:h="15840"/>

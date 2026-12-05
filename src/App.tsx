@@ -21,7 +21,8 @@ import {
   rpcRead,
   runWithAuthRetry,
   subscribeWorkspaceChanges,
-  supabase
+  supabase,
+  timeIst
 } from './api';
 import {VaultPanel, download} from './VaultPanel';
 import {decryptWalletRecord, encryptWalletRecord} from './vault';
@@ -239,8 +240,16 @@ export default function App() {
   const [collectionDate, setCollectionDate] = useState(
     () => initialHistoryView.collectionDate
   );
+  const [togglingClientId, setTogglingClientId] = useState<string | null>(null);
+  const [detailNotice, setDetailNotice] = useState('');
   const [receipt, setReceipt] = useState<Payment | null>(null);
-  const [driveUrl, setDriveUrl] = useState('');
+  const [driveUrl, setDriveUrl] = useState(() => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage.getItem('velmurugan-drive-url') || '' : '';
+    } catch {
+      return '';
+    }
+  });
   const [archiveDownloaded, setArchiveDownloaded] = useState(false);
   const [purgeInput, setPurgeInput] = useState('');
   const [purgeSafetyResult, setPurgeSafetyResult] = useState('');
@@ -309,10 +318,13 @@ export default function App() {
     setVaultRow(null);
     setModal(null);
     setActiveClient(null);
+    setDetailNotice('');
+    setFormError('');
     setSelectedLoanId(null);
     setLoansFilter('active');
     setCollectionDate('');
     setReceipt(null);
+    setArchiveDownloaded(false);
     setPurgeInput('');
     setPurgeSafetyResult('');
     setChosenClient('');
@@ -435,7 +447,16 @@ export default function App() {
                   const nextProfile = await rpcRead<Profile>('finance_session_info');
                   setProfile(nextProfile);
                   profileRef.current = nextProfile;
-                } catch {}
+                } catch (err2) {
+                  if (isAuthRejectionError(err2)) {
+                    setSessionPresent(false);
+                    setProfile(null);
+                    profileRef.current = null;
+                    identityKeyRef.current = '';
+                    resetPrivate();
+                    void logout();
+                  }
+                }
               };
               void nextRefresh();
               return;
@@ -602,6 +623,10 @@ export default function App() {
     authEpoch.current++;
     identityKeyRef.current = '';
     profilePromiseRef.current = null;
+    try {
+      if (typeof window !== 'undefined') window.localStorage.removeItem('velmurugan-drive-url');
+    } catch {}
+    setDriveUrl('');
     resetPrivate();
     setProfile(null);
     profileRef.current = null;
@@ -875,19 +900,26 @@ export default function App() {
     const closeOnEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMobile(false);
+        if (receipt) {
+          setReceipt(null);
+          return;
+        }
         if (!saving) {
           setModal(null);
           setActiveClient(null);
+          setDetailNotice('');
+          setFormError('');
           clearPaymentDrafts();
         }
       }
     };
     window.addEventListener('keydown', closeOnEsc);
     return () => window.removeEventListener('keydown', closeOnEsc);
-  }, [saving, clearPaymentDrafts]);
+  }, [saving, receipt, clearPaymentDrafts]);
 
   function open(kind: Modal, client = '', loan = '') {
     setFormError('');
+    setDetailNotice('');
     if (kind !== 'payment') {
       setChosenClient(client);
     }
@@ -907,6 +939,8 @@ export default function App() {
   }
 
   function openDetail(c: Client) {
+    setFormError('');
+    setDetailNotice('');
     setActiveClient(c);
     setChosenClient(c.id);
     setModal('client_detail');
@@ -915,6 +949,7 @@ export default function App() {
   function close() {
     setModal(null);
     setActiveClient(null);
+    setDetailNotice('');
     clearPaymentDrafts();
     setFormError('');
   }
@@ -1215,13 +1250,14 @@ export default function App() {
       ]
     : ['overview', 'loans', 'profile'];
 
+  const searchLower = search.trim().toLowerCase();
   const visibleClients = data.clients.filter(
     c =>
-      !search ||
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.customer_code.toLowerCase().includes(search.toLowerCase()) ||
-      c.phone.toLowerCase().includes(search.toLowerCase()) ||
-      (c.alternate_phone || '').toLowerCase().includes(search.toLowerCase())
+      !searchLower ||
+      c.name.toLowerCase().includes(searchLower) ||
+      c.customer_code.toLowerCase().includes(searchLower) ||
+      c.phone.toLowerCase().includes(searchLower) ||
+      (c.alternate_phone || '').toLowerCase().includes(searchLower)
   );
 
   const client = (id: string) => data.clients.find(c => c.id === id);
@@ -1262,7 +1298,13 @@ export default function App() {
           );
           return n + instLedger.upcomingInterestEstimatePaise;
         }
-        return n + estimateMonthlyInterestPaise(l);
+        const mLedger = allocateLoanInterestCharges(
+          l,
+          data.charges || [],
+          data.payments || [],
+          data.business_date || businessDate()
+        );
+        return n + mLedger.upcomingInterestEstimatePaise;
       }, 0)
     )
   };
@@ -1408,7 +1450,7 @@ export default function App() {
                   setOverviewTab('summary');
                 }
                 setMobile(false);
-                if (owner && p === 'loans') {
+                if (owner && (p === 'loans' || p === 'reports')) {
                   setChosenClient('');
                 }
                 if (owner && p === 'collections') {
@@ -1498,11 +1540,7 @@ export default function App() {
               : 'Connected to Supabase'}
             <span>
               {data.refreshed_at
-                ? 'Updated ' +
-                  new Date(data.refreshed_at).toLocaleTimeString('en-IN', {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  })
+                ? 'Updated ' + timeIst(data.refreshed_at)
                 : 'Loading account records…'}
             </span>
             {(syncStatus === 'offline' || syncStatus === 'error') && data.refreshed_at && (
@@ -1640,7 +1678,10 @@ export default function App() {
                             label="Next interest estimate"
                             value={money(totals.monthly)}
                             hint="At current capital and rates · Click for statements"
-                            onClick={() => setPage('reports')}
+                            onClick={() => {
+                              setChosenClient('');
+                              setPage('reports');
+                            }}
                           />
                           <Stat
                             label="Clients"
@@ -1858,7 +1899,9 @@ export default function App() {
                                   <button
                                     type="button"
                                     className="text-button"
+                                    disabled={togglingClientId === c.id}
                                     onClick={async () => {
+                                      setTogglingClientId(c.id);
                                       try {
                                         await rpc('finance_set_client_active', {
                                           p_client: c.id,
@@ -1873,10 +1916,16 @@ export default function App() {
                                         );
                                       } catch (e) {
                                         notify(errorMessage(e));
+                                      } finally {
+                                        setTogglingClientId(null);
                                       }
                                     }}
                                   >
-                                    {c.active ? 'Disable' : 'Enable'}
+                                    {togglingClientId === c.id
+                                      ? 'Updating…'
+                                      : c.active
+                                      ? 'Disable'
+                                      : 'Enable'}
                                   </button>
                                 </div>
                               </td>
@@ -1907,6 +1956,7 @@ export default function App() {
                     onGiveMoney={cid => open('loan', cid || '')}
                     onPayment={l => open('payment', l.client_id, l.id)}
                     onEditRate={l => {
+                      setFormError('');
                       setChosenClient(l.client_id);
                       setChosenLoan(l.id);
                       setModal('edit_loan');
@@ -2430,7 +2480,14 @@ export default function App() {
                               type="url"
                               placeholder="Destination reference (e.g. https://drive.google.com/drive/folders/...)"
                               value={driveUrl}
-                              onChange={e => setDriveUrl(e.target.value)}
+                              onChange={e => {
+                                const val = e.target.value;
+                                setDriveUrl(val);
+                                try {
+                                  if (val.trim()) window.localStorage.setItem('velmurugan-drive-url', val);
+                                  else window.localStorage.removeItem('velmurugan-drive-url');
+                                } catch {}
+                              }}
                               aria-label="Google Drive backup folder URL reference"
                             />
                           </div>
@@ -2553,6 +2610,8 @@ export default function App() {
                           className="button secondary small"
                           style={{padding: '3px 8px', fontSize: 11}}
                           onClick={() => {
+                            setFormError('');
+                            setDetailNotice('');
                             setChosenClient(detailClient.id);
                             setModal('edit_client');
                           }}
@@ -2743,11 +2802,13 @@ export default function App() {
                                   Repay ↙
                                 </button>
                               )}
-                              {owner && !isInstallmentLoan(l) && (
+                              {owner && !isInstallmentLoan(l) && !isLoanClosed(l) && (
                                 <button
                                   type="button"
                                   className="text-button"
                                   onClick={() => {
+                                    setFormError('');
+                                    setDetailNotice('');
                                     setChosenClient(activeClient.id);
                                     setChosenLoan(l.id);
                                     setModal('edit_loan');
@@ -2852,50 +2913,72 @@ export default function App() {
               </div>
 
               {owner && (
-                <div
-                  style={{
-                    marginTop: 18,
-                    paddingTop: 14,
-                    borderTop: '1px solid var(--line)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10,
-                    flexWrap: 'wrap'
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={async () => {
-                      try {
-                        const newActive = !activeClient.active;
-                        await rpc('finance_set_client_active', {
-                          p_client: activeClient.id,
-                          p_active: newActive
-                        });
-                        setActiveClient({...activeClient, active: newActive});
-                        notify(`Client marked as ${newActive ? 'active' : 'inactive'}.`);
-                        await reload({force: true});
-                        broadcastWorkspaceChange();
-                      } catch (e) {
-                        notify(errorMessage(e));
-                      }
+                <>
+                  {detailNotice && (
+                    <div className="notice success" role="status" style={{marginTop: 14}}>
+                      {detailNotice}
+                    </div>
+                  )}
+                  <ErrorText message={formError} />
+                  <div
+                    style={{
+                      marginTop: 18,
+                      paddingTop: 14,
+                      borderTop: '1px solid var(--line)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap'
                     }}
                   >
-                    {activeClient.active ? 'Archive client (make inactive)' : 'Reactivate client'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button danger-outline small"
-                    onClick={() => {
-                      setChosenClient(activeClient.id);
-                      setModal('delete_client');
-                    }}
-                  >
-                    Delete client & history 🗑
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={togglingClientId === activeClient.id}
+                      onClick={async () => {
+                        setTogglingClientId(activeClient.id);
+                        setFormError('');
+                        setDetailNotice('');
+                        try {
+                          const newActive = !activeClient.active;
+                          await rpc('finance_set_client_active', {
+                            p_client: activeClient.id,
+                            p_active: newActive
+                          });
+                          setActiveClient({...activeClient, active: newActive});
+                          const msg = `Client marked as ${newActive ? 'active' : 'inactive'}.`;
+                          setDetailNotice(msg);
+                          notify(msg);
+                          await reload({force: true});
+                          broadcastWorkspaceChange();
+                        } catch (e) {
+                          setFormError(errorMessage(e));
+                        } finally {
+                          setTogglingClientId(null);
+                        }
+                      }}
+                    >
+                      {togglingClientId === activeClient.id
+                        ? 'Updating…'
+                        : activeClient.active
+                        ? 'Archive client (make inactive)'
+                        : 'Reactivate client'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button danger-outline small"
+                      onClick={() => {
+                        setFormError('');
+                        setDetailNotice('');
+                        setChosenClient(activeClient.id);
+                        setModal('delete_client');
+                      }}
+                    >
+                      Delete client & history 🗑
+                    </button>
+                  </div>
+                </>
               )}
             </div>
               );
@@ -4164,7 +4247,7 @@ function OwnerOverviewExcelSheet({
   const totals = model.visibleTotals;
 
   const filterOptions: {id: OverviewSheetFilter; label: string; count: number}[] = [
-    {id: 'all', label: 'All loans & clients', count: summary.totalLoansCount || summary.totalClientsCount},
+    {id: 'all', label: 'All loans & clients', count: summary.totalLoansCount + summary.noLoanMembersCount},
     {id: 'unpaid_interest', label: 'Unpaid interest', count: summary.unpaidLoansCount},
     {id: 'paid_interest', label: 'Interest cleared', count: summary.paidLoansCount},
     {id: 'active', label: 'Active loans', count: summary.activeLoansCount},
@@ -4727,7 +4810,8 @@ function OwnerLoansWorkspace({
       !query ||
       b.client.name.toLowerCase().includes(query) ||
       b.client.customer_code.toLowerCase().includes(query) ||
-      b.client.phone.toLowerCase().includes(query)
+      b.client.phone.toLowerCase().includes(query) ||
+      (b.client.alternate_phone || '').toLowerCase().includes(query)
   );
 
   return (
@@ -5027,7 +5111,7 @@ function LoanCards({
                     <GetMoneyIcon size={15} /> Record repayment
                   </button>
                 )}
-                {onEditRate && !installmentMode && (
+                {onEditRate && !installmentMode && !settled && (
                   <button
                     type="button"
                     className="button secondary"
@@ -5126,6 +5210,8 @@ function QuestionThreads({
   notify: (msg: string) => void;
   onAskQuestion?: () => void;
 }) {
+  const [resolvingId, setResolvingId] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
   const current = queries.find(q => q.id === activeThreadId) || queries[0];
   const client = (id: string) => clients.find(c => c.id === id);
   const threadMessages = current ? messages.filter(m => m.query_id === current.id) : [];
@@ -5189,7 +5275,9 @@ function QuestionThreads({
                 <button
                   type="button"
                   className="button secondary small"
+                  disabled={resolvingId === current.id}
                   onClick={async () => {
+                    setResolvingId(current.id);
                     try {
                       await rpc('finance_resolve_question', {
                         p_query: current.id,
@@ -5200,10 +5288,12 @@ function QuestionThreads({
                       notify('Question marked resolved.');
                     } catch (e) {
                       notify(errorMessage(e));
+                    } finally {
+                      setResolvingId('');
                     }
                   }}
                 >
-                  Mark resolved
+                  {resolvingId === current.id ? 'Resolving…' : 'Mark resolved'}
                 </button>
               )}
             </div>
@@ -5213,8 +5303,7 @@ function QuestionThreads({
                 const isOwnerAuthor =
                   m.author === 'owner' ||
                   (Boolean(m.author) &&
-                    Boolean(threadClient?.auth_user_id) &&
-                    m.author !== threadClient?.auth_user_id);
+                    (!threadClient?.auth_user_id || m.author !== threadClient.auth_user_id));
                 return (
                   <div
                     key={m.id}
@@ -5233,9 +5322,11 @@ function QuestionThreads({
                   className="reply-form"
                   onSubmit={async e => {
                     e.preventDefault();
+                    if (replyBusy) return;
                     const form = e.currentTarget;
                     const body = String(new FormData(form).get('reply'));
                     if (!body.trim()) return;
+                    setReplyBusy(true);
                     try {
                       await rpc('finance_reply_question', {
                         p_query: current.id,
@@ -5246,6 +5337,8 @@ function QuestionThreads({
                       broadcastWorkspaceChange();
                     } catch (err) {
                       notify(errorMessage(err));
+                    } finally {
+                      setReplyBusy(false);
                     }
                   }}
                 >
@@ -5254,9 +5347,10 @@ function QuestionThreads({
                     placeholder="Write a clear reply…"
                     required
                     maxLength={4000}
+                    disabled={replyBusy}
                   />
-                  <button type="submit" className="button primary">
-                    Send reply <ArrowRightIcon size={14} />
+                  <button type="submit" className="button primary" disabled={replyBusy}>
+                    {replyBusy ? 'Sending…' : 'Send reply'} {!replyBusy && <ArrowRightIcon size={14} />}
                   </button>
                 </form>
               ) : (
@@ -5272,9 +5366,9 @@ function QuestionThreads({
 
 function monthLabel(monthKey: string): string {
   if (!/^\d{4}-\d{2}$/.test(monthKey)) return monthKey;
-  const d = new Date(monthKey + '-01T12:00:00');
+  const d = new Date(monthKey + '-01T12:00:00Z');
   if (Number.isNaN(d.getTime())) return monthKey;
-  return d.toLocaleDateString('en-IN', {month: 'long', year: 'numeric'});
+  return d.toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', month: 'long', year: 'numeric'});
 }
 
 function chargeBadgeTone(status: string): string {
@@ -5332,9 +5426,16 @@ function BorrowerHomeView({
       ? `${summary.unpaidChargeCount} open posted ${summary.unpaidChargeCount === 1 ? 'charge' : 'charges'}`
       : 'No unpaid posted charges';
 
-  const upcomingHint = summary.earliestNextDueOn
-    ? `Pre-posting estimate · Next charge ${date(summary.earliestNextDueOn)}`
-    : 'No active principal accruing interest';
+  const upcomingHint =
+    summary.advanceInterestCredit > 0
+      ? `After ${money(summary.advanceInterestCredit)} advance credit · ${
+          summary.earliestNextDueOn
+            ? `Next charge ${date(summary.earliestNextDueOn)}`
+            : 'Active loans'
+        }`
+      : summary.earliestNextDueOn
+      ? `Pre-posting estimate · Next charge ${date(summary.earliestNextDueOn)}`
+      : 'No active principal accruing interest';
 
   const activeLoansHint =
     summary.closedLoansCount > 0
@@ -5742,7 +5843,11 @@ function BorrowerLoansView({
                     value={String(l.monthly_rate) + '%'}
                   />
                   <Fact
-                    label="Next due amount"
+                    label={
+                      ledger.unallocatedInterestPaidPaise > 0
+                        ? `Next due (${money(fromPaise(ledger.unallocatedInterestPaidPaise))} adv. credit)`
+                        : 'Next due amount'
+                    }
                     value={
                       Number(l.balance.principal) > 0
                         ? money(fromPaise(ledger.upcomingInterestEstimatePaise))

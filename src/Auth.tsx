@@ -106,7 +106,7 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
                 defaultValue=""
                 placeholder={kind === 'owner' ? 'Enter administrator email' : 'e.g. 26VMC001'}
                 required
-                maxLength={200}
+                maxLength={kind === 'owner' ? 254 : 50}
                 key={kind}
               />
             </label>

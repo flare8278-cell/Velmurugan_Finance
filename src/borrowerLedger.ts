@@ -52,6 +52,7 @@ export type LoanInstallmentLedger = {
   maxPaymentPaise: number;
   upcomingInterestEstimatePaise: number;
   nextInstallment: AllocatedInstallmentRow | null;
+  nextFutureInstallment: AllocatedInstallmentRow | null;
   currentMonthStatus: CurrentMonthInterestStatus;
 };
 
@@ -120,6 +121,7 @@ export type BorrowerHomeSummary = {
   unpaidInterest: number;
   totalBalance: number;
   upcomingInterestEstimate: number;
+  advanceInterestCredit: number;
   prePostingUpcomingEstimate: number;
   currentMonthPaidAmount: number;
   activeLoansCount: number;
@@ -366,9 +368,22 @@ export function allocateLoanInterestCharges(
     .filter(r => r.charge.due_on.slice(0, 7) < monthKey)
     .reduce((sum, r) => sum + r.unpaidPaise, 0);
 
+  const isSettled = toPaise(loan.balance.principal) === 0 && toPaise(loan.balance.interest) === 0;
   let currentMonthStatus: CurrentMonthInterestStatus;
 
-  if (currentMonthRows.length > 0) {
+  if (isSettled) {
+    currentMonthStatus = {
+      monthKey,
+      hasPostedCharge: false,
+      state: 'settled',
+      label: 'Settled',
+      postedPaise: 0,
+      paidPaise: 0,
+      unpaidPaise: 0,
+      dueOn: null,
+      priorUnpaidPaise
+    };
+  } else if (currentMonthRows.length > 0) {
     const postedPaise = currentMonthRows.reduce((s, r) => s + r.amountPaise, 0);
     const paidPaise = currentMonthRows.reduce((s, r) => s + r.paidPaise, 0);
     const unpaidPaise = currentMonthRows.reduce((s, r) => s + r.unpaidPaise, 0);
@@ -401,18 +416,6 @@ export function allocateLoanInterestCharges(
       dueOn,
       priorUnpaidPaise
     };
-  } else if (toPaise(loan.balance.principal) === 0 && toPaise(loan.balance.interest) === 0) {
-    currentMonthStatus = {
-      monthKey,
-      hasPostedCharge: false,
-      state: 'settled',
-      label: 'Settled',
-      postedPaise: 0,
-      paidPaise: 0,
-      unpaidPaise: 0,
-      dueOn: null,
-      priorUnpaidPaise
-    };
   } else {
     currentMonthStatus = {
       monthKey,
@@ -427,7 +430,12 @@ export function allocateLoanInterestCharges(
     };
   }
 
-  const upcomingInterestEstimatePaise = estimateMonthlyInterestPaise(loan);
+  const advancePaidPaise = Math.max(
+    remainingPaidPaise,
+    toPaise(loan.balance.advance_interest ?? 0)
+  );
+  const rawMonthlyEstimate = isSettled ? 0 : estimateMonthlyInterestPaise(loan);
+  const upcomingInterestEstimatePaise = Math.max(0, rawMonthlyEstimate - advancePaidPaise);
 
   return {
     rowsChronological,
@@ -435,7 +443,7 @@ export function allocateLoanInterestCharges(
     totalChargedPaise,
     totalInterestPaidPaise,
     totalUnpaidPaise,
-    unallocatedInterestPaidPaise: remainingPaidPaise,
+    unallocatedInterestPaidPaise: advancePaidPaise,
     upcomingInterestEstimatePaise,
     currentMonthStatus
   };
@@ -544,11 +552,28 @@ export function allocateLoanInstallments(
     .reduce((sum, r) => sum + r.unpaidTotalPaise, 0);
 
   let currentMonthStatus: CurrentMonthInterestStatus;
-  if (currentMonthRows.length > 0) {
+  if (maxPaymentPaise === 0 && toPaise(loan.balance.total) === 0) {
+    currentMonthStatus = {
+      monthKey,
+      hasPostedCharge: false,
+      state: 'settled',
+      label: 'Settled',
+      postedPaise: 0,
+      paidPaise: 0,
+      unpaidPaise: 0,
+      dueOn: null,
+      priorUnpaidPaise
+    };
+  } else if (currentMonthRows.length > 0) {
+    const activeMonthRow =
+      currentMonthRows.find(r => r.isOverdue) ||
+      currentMonthRows.find(r => r.isDueToday) ||
+      currentMonthRows.find(r => !r.isPaid) ||
+      currentMonthRows[currentMonthRows.length - 1];
     const scheduledTotalPaise = currentMonthRows.reduce((s, r) => s + r.totalDuePaise, 0);
     const paidTotalPaise = currentMonthRows.reduce((s, r) => s + r.totalPaidPaise, 0);
     const unpaidTotalPaise = currentMonthRows.reduce((s, r) => s + r.unpaidTotalPaise, 0);
-    const dueOn = currentMonthRows[currentMonthRows.length - 1].installment.due_on;
+    const dueOn = activeMonthRow.installment.due_on;
 
     if (unpaidTotalPaise === 0) {
       currentMonthStatus = {
@@ -562,24 +587,24 @@ export function allocateLoanInstallments(
         dueOn,
         priorUnpaidPaise
       };
-    } else if (currentMonthRows.some(r => r.isDueToday)) {
+    } else if (activeMonthRow.isDueToday) {
       currentMonthStatus = {
         monthKey,
         hasPostedCharge: true,
-        state: paidTotalPaise > 0 ? 'partial' : 'due_today',
-        label: paidTotalPaise > 0 ? 'Partially paid · Due today' : 'Due today',
+        state: activeMonthRow.totalPaidPaise > 0 ? 'partial' : 'due_today',
+        label: activeMonthRow.totalPaidPaise > 0 ? 'Partially paid · Due today' : 'Due today',
         postedPaise: scheduledTotalPaise,
         paidPaise: paidTotalPaise,
         unpaidPaise: unpaidTotalPaise,
         dueOn,
         priorUnpaidPaise
       };
-    } else if (currentMonthRows.some(r => r.isOverdue)) {
+    } else if (activeMonthRow.isOverdue) {
       currentMonthStatus = {
         monthKey,
         hasPostedCharge: true,
-        state: paidTotalPaise > 0 ? 'partial' : 'overdue',
-        label: paidTotalPaise > 0 ? 'Partially paid · Overdue' : 'Overdue',
+        state: activeMonthRow.totalPaidPaise > 0 ? 'partial' : 'overdue',
+        label: activeMonthRow.totalPaidPaise > 0 ? 'Partially paid · Overdue' : 'Overdue',
         postedPaise: scheduledTotalPaise,
         paidPaise: paidTotalPaise,
         unpaidPaise: unpaidTotalPaise,
@@ -599,18 +624,6 @@ export function allocateLoanInstallments(
         priorUnpaidPaise
       };
     }
-  } else if (maxPaymentPaise === 0 && toPaise(loan.balance.total) === 0) {
-    currentMonthStatus = {
-      monthKey,
-      hasPostedCharge: false,
-      state: 'settled',
-      label: 'Settled',
-      postedPaise: 0,
-      paidPaise: 0,
-      unpaidPaise: 0,
-      dueOn: null,
-      priorUnpaidPaise
-    };
   } else {
     currentMonthStatus = {
       monthKey,
@@ -641,6 +654,7 @@ export function allocateLoanInstallments(
     maxPaymentPaise,
     upcomingInterestEstimatePaise,
     nextInstallment,
+    nextFutureInstallment,
     currentMonthStatus
   };
 }
@@ -709,6 +723,7 @@ export function summarizeBorrowerHome(
   let unpaidInterestPaise = 0;
   let totalBalancePaise = 0;
   let upcomingInterestEstimatePaise = 0;
+  let advanceInterestCreditPaise = 0;
   let prePostingUpcomingEstimatePaise = 0;
   let currentMonthPaidPaise = 0;
   let activeLoansCount = 0;
@@ -749,7 +764,10 @@ export function summarizeBorrowerHome(
       overdueAmountPaise += instLedger.overduePaise;
 
       if (!closed) {
-        const nextDue = instLedger.nextInstallment?.installment.due_on || loan.next_due_on;
+        const nextDue =
+          instLedger.nextFutureInstallment?.installment.due_on ||
+          instLedger.nextInstallment?.installment.due_on ||
+          loan.next_due_on;
         if (nextDue && (!earliestNextDueOn || nextDue < earliestNextDueOn)) {
           earliestNextDueOn = nextDue;
         }
@@ -762,8 +780,12 @@ export function summarizeBorrowerHome(
         }
       }
     } else {
-      const loanUpcomingPaise = estimateMonthlyInterestPaise(loan);
+      const ledger = allocateLoanInterestCharges(loan, charges, payments, businessDate);
+      const loanUpcomingPaise = ledger.upcomingInterestEstimatePaise;
       upcomingInterestEstimatePaise += loanUpcomingPaise;
+      if (!closed) {
+        advanceInterestCreditPaise += ledger.unallocatedInterestPaidPaise;
+      }
 
       if (p > 0 && loan.next_due_on) {
         if (!earliestNextDueOn || loan.next_due_on < earliestNextDueOn) {
@@ -771,7 +793,6 @@ export function summarizeBorrowerHome(
         }
       }
 
-      const ledger = allocateLoanInterestCharges(loan, charges, payments, businessDate);
       for (const row of ledger.rowsChronological) {
         if (!row.isPaid) unpaidChargeCount++;
         if (row.isOverdue) {
@@ -818,6 +839,7 @@ export function summarizeBorrowerHome(
     unpaidInterest: fromPaise(unpaidInterestPaise),
     totalBalance: fromPaise(totalBalancePaise),
     upcomingInterestEstimate: fromPaise(upcomingInterestEstimatePaise),
+    advanceInterestCredit: fromPaise(advanceInterestCreditPaise),
     prePostingUpcomingEstimate: fromPaise(prePostingUpcomingEstimatePaise),
     currentMonthPaidAmount: fromPaise(currentMonthPaidPaise),
     activeLoansCount,
@@ -1015,8 +1037,8 @@ export function buildReceiptHtml(
     termsCode === 'installment_reducing_v1' ||
     termsCode === 'installment_flat_v1' ||
     termsCode === 'installment_flat_v2'
-      ? `Recorded under ${escapeHtml(termsCode)} (installments allocated chronologically, interest cleared prior to principal per installment). Coimbatore · Clear accounts.`
-      : `Recorded under ${escapeHtml(termsCode)} (unpaid posted interest cleared prior to capital reduction). Coimbatore · Clear accounts.`;
+      ? `Recorded under ${termsCode} (installments allocated chronologically, interest cleared prior to principal per installment). Coimbatore · Clear accounts.`
+      : `Recorded under ${termsCode} (unpaid posted interest cleared prior to capital, or custom Interest & Capital allocation). Coimbatore · Clear accounts.`;
 
   return `<!doctype html>
 <html lang="en">

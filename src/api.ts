@@ -372,6 +372,34 @@ async function runEdgeRequest(
   return {ok: response.ok, status: response.status, data: parsed};
 }
 
+/**
+ * Returns true only when a 401 response from the Edge Function represents an
+ * expired or rejected session token rather than a bad verification/login secret.
+ */
+export function shouldRetryEdgeAuthError(
+  action: string,
+  status: number,
+  errorMessage = ''
+): boolean {
+  if (status !== 401 || PUBLIC_API_ACTIONS.has(action)) return false;
+  const lower = errorMessage.toLowerCase();
+  if (
+    lower.includes('code is incorrect') ||
+    lower.includes('invalid login details')
+  ) {
+    return false;
+  }
+  if (action === 'verify-code') {
+    return (
+      lower.includes('session expired') ||
+      lower.includes('invalid session') ||
+      lower.includes('sign in required') ||
+      lower.includes('jwt')
+    );
+  }
+  return true;
+}
+
 export async function api(action: string, body: Record<string, unknown> = {}) {
   const isPublic = PUBLIC_API_ACTIONS.has(action);
   let token: string | undefined;
@@ -388,7 +416,8 @@ export async function api(action: string, body: Record<string, unknown> = {}) {
   }
 
   let res = await runEdgeRequest(action, body, token);
-  if (!isPublic && res.status === 401) {
+  const firstErrorMsg = typeof res.data.error === 'string' ? res.data.error : '';
+  if (shouldRetryEdgeAuthError(action, res.status, firstErrorMsg)) {
     const {session: refreshed} = await ensureFreshSession(true);
     if (refreshed?.access_token && refreshed.access_token !== token) {
       res = await runEdgeRequest(action, body, refreshed.access_token);
@@ -577,11 +606,36 @@ export const money = (value: number | string) =>
     maximumFractionDigits: 2
   }).format(Number(value));
 
-export const date = (value: string) =>
-  value
-    ? new Date(value.length === 10 ? value + 'T12:00:00' : value).toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric'
-      })
-    : '—';
+export const date = (value: string) => {
+  if (!value) return '—';
+  const parsed = new Date(value.length === 10 ? value + 'T12:00:00Z' : value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+};
+
+export const dateTimeIst = (value: string) => {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
+};
+
+export const timeIst = (value: string) => {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+};

@@ -23,23 +23,33 @@ html:root {
   --gold-text: #e0c389;
   --danger: #e8939c;
 }
-.login-side, .login-card, .segments .active, .button.secondary,
+.login-side, .login-card, .button.secondary,
 .dialog, table, .stat, .panel {
   background: var(--surface);
   color: var(--text);
   border-color: var(--line);
 }
-.segments, th, input, select, textarea {
+.segments, input, select, textarea {
   background: var(--teal-soft);
   color: var(--text);
   border-color: var(--line);
 }
-.button.primary, .button.primary:hover {
+.segments .active {
+  background: #1e3045;
+  color: var(--text);
+  border-color: var(--line);
+}
+th {
+  background: rgba(15, 29, 46, 0.9);
+  color: #a6b7c9;
+  border-color: var(--line);
+}
+.button.primary, .button.primary:hover:not(:disabled) {
   background: #3d92b6;
   color: #ffffff;
 }
-.button.secondary:hover, tbody tr:hover {
-  background: var(--teal-soft);
+.button.secondary:hover:not(:disabled), tbody tr:hover {
+  background: #1e3045;
   color: var(--text);
 }
 .text-button, .text-button:hover, .stat.feature strong {

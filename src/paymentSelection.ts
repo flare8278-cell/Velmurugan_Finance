@@ -69,7 +69,7 @@ export type MonthlySplitPaymentPreview = {
   validationError: string;
 };
 
-const VALID_NON_NEG_RUPEES = /^\d+(?:\.\d{1,2})?$/;
+const VALID_NON_NEG_RUPEES = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
 
 /**
  * Computes exact integer-paise breakdown and validation for a manual two-box

@@ -35,6 +35,8 @@ export function createZip(files: ZipFile[]): Uint8Array {
 
   for (const file of files) {
     const nameBytes = encoder.encode(file.name);
+    const hasNonAsciiName = /[^\x00-\x7f]/.test(file.name);
+    const flags = hasNonAsciiName ? 0x0800 : 0;
     const fileCrc = crc32(file.data);
     const size = file.data.length;
 
@@ -42,7 +44,7 @@ export function createZip(files: ZipFile[]): Uint8Array {
     const dvLh = new DataView(lh.buffer);
     dvLh.setUint32(0, 0x04034b50, true);
     dvLh.setUint16(4, 20, true);
-    dvLh.setUint16(6, 0, true);
+    dvLh.setUint16(6, flags, true);
     dvLh.setUint16(8, 0, true);
     dvLh.setUint16(10, 0, true);
     dvLh.setUint16(12, 0, true);
@@ -61,7 +63,7 @@ export function createZip(files: ZipFile[]): Uint8Array {
     dvCdh.setUint32(0, 0x02014b50, true);
     dvCdh.setUint16(4, 20, true);
     dvCdh.setUint16(6, 20, true);
-    dvCdh.setUint16(8, 0, true);
+    dvCdh.setUint16(8, flags, true);
     dvCdh.setUint16(10, 0, true);
     dvCdh.setUint16(12, 0, true);
     dvCdh.setUint16(14, 0, true);

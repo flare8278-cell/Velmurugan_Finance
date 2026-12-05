@@ -20,6 +20,14 @@ const decodeJwtPayload=(jwt:string)=>{const part=jwt.split('.')[1];if(!part)thro
 class ApiError extends Error{constructor(message:string,public status=400){super(message)}}
 function text(value:unknown,max=200){if(typeof value!=='string'||value.length>max)throw new ApiError('Invalid text input');return value.trim()}
 function password(value:unknown){if(typeof value!=='string'||value.length<12||value.length>128)throw new ApiError('Use a password of 12–128 characters');return value}
+function envelope(value:unknown){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw new ApiError('Invalid encrypted record',400);
+ const e=value as Record<string,unknown>;
+ if(e.v!==1||typeof e.ciphertext!=='string'||e.ciphertext.length<20||e.ciphertext.length>150000||typeof e.iv!=='string'||e.iv.length!==16){
+  throw new ApiError('Invalid encrypted record',400);
+ }
+ return value;
+}
 function clientIp(req:Request){
  const cfIp=req.headers.get('cf-connecting-ip')?.trim();
  if(cfIp)return cfIp;
@@ -55,10 +63,13 @@ Deno.serve(async req=>{
  if(req.method!=='POST')return respond({error:'Method not allowed'},405);
  try{
   if(Number(req.headers.get('content-length')||0)>250000)throw new ApiError('Request too large',413);
-  const raw=await req.text();if(raw.length>250000)throw new ApiError('Request too large',413);
-  const body=JSON.parse(raw);const action=text(body.action,50);
   const ip=clientIp(req);
   await limit('ip:'+ip,60,600);
+  const raw=await req.text();if(raw.length>250000)throw new ApiError('Request too large',413);
+  let parsed:unknown;
+  try{parsed=JSON.parse(raw)}catch{throw new ApiError('Invalid request payload',400)}
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new ApiError('Invalid request payload',400);
+  const body=parsed as Record<string,unknown>;const action=text(body.action,50);
   if(action==='bootstrap'){
    const token=text(body.token,200),pw=password(body.password);
    const email=await rpc('finance_service_bootstrap_check',{p_token_hash:await hash(token)});
@@ -70,7 +81,7 @@ Deno.serve(async req=>{
   if(action==='owner-login'||action==='client-login'){
    let email='';
    if(action==='owner-login'){
-    email=text(body.email).toLowerCase();await limit('owner-login:'+email,10,900);
+    email=text(body.email,254).toLowerCase();await limit('owner-login:'+email,10,900);
    }else{
     const code=text(body.customer_id,50).toUpperCase();await limit('client-login:'+code,10,900);
     if(!/^[A-Z0-9-]{3,30}$/.test(code))throw new ApiError('Invalid login details',401);
@@ -86,7 +97,7 @@ Deno.serve(async req=>{
     const {data:profile,error:profileError}=await admin.from('finance_profiles')
      .select('role,active').eq('user_id',data.user.id).maybeSingle();
     if(profileError||profile?.role!=='owner'||!profile.active){
-     await client.auth.signOut({scope:'local'});
+     await admin.auth.admin.signOut(data.session.access_token,'local').catch(()=>{});
      throw new ApiError('Invalid login details',401);
     }
    }
@@ -142,25 +153,25 @@ Deno.serve(async req=>{
    return respond({ok:true});
   }
   if(action==='provision-client'){
-   const i=await verifiedOwner(req);const clientId=text(body.client_id,50),pw=password(body.password);
+   const i=await verifiedOwner(req);const clientId=text(body.client_id,50),pw=password(body.password),sealed=envelope(body.envelope);
    if(!isUuid(clientId))throw new ApiError('Invalid client ID',400);
    const {data:record,error:readError}=await admin.from('finance_clients').select('id,customer_code,auth_user_id,active').eq('id',clientId).single();
    if(readError||!record||!record.active||record.auth_user_id)throw new ApiError('Choose an active client without a login');
    const email='client.'+crypto.randomUUID()+'@clients.velmurugan.invalid';
    const {data,error}=await admin.auth.admin.createUser({email,password:pw,email_confirm:true});
    if(error||!data.user)throw new ApiError('Could not create client login');
-   try{await rpc('finance_service_link_client',{p_owner:i.user.id,p_session:i.session,p_client:clientId,p_user:data.user.id,p_envelope:body.envelope})}
+   try{await rpc('finance_service_link_client',{p_owner:i.user.id,p_session:i.session,p_client:clientId,p_user:data.user.id,p_envelope:sealed})}
    catch(error){await admin.auth.admin.deleteUser(data.user.id);throw error}
    return respond({ok:true,customer_id:record.customer_code});
   }
   if(action==='reset-client-password'){
-   const i=await verifiedOwner(req);const id=text(body.client_id,50),pw=password(body.password);
+   const i=await verifiedOwner(req);const id=text(body.client_id,50),pw=password(body.password),sealed=envelope(body.envelope);
    if(!isUuid(id))throw new ApiError('Invalid client ID',400);
    const {data:record,error}=await admin.from('finance_clients').select('auth_user_id').eq('id',id).single();
    if(error||!record?.auth_user_id)throw new ApiError('Client login not found');
    // Disable access and stage ciphertext before updating Auth. A partial failure stays
    // disabled; retry safely rather than showing an unconfirmed password as current.
-   await rpc('finance_service_reset_client',{p_owner:i.user.id,p_session:i.session,p_client:id,p_envelope:body.envelope});
+   await rpc('finance_service_reset_client',{p_owner:i.user.id,p_session:i.session,p_client:id,p_envelope:sealed});
    const changed=await admin.auth.admin.updateUserById(record.auth_user_id,{password:pw});
    if(changed.error)throw new ApiError('Password update failed. Client access is temporarily disabled; retry the reset.',502);
    await rpc('finance_service_finish_client_reset',{p_owner:i.user.id,p_session:i.session,p_client:id});

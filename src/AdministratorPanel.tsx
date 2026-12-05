@@ -29,6 +29,7 @@ export function AdministratorPanel({
   const [error, setError] = useState('');
   const [created, setCreated] = useState('');
   const [sessionMsg, setSessionMsg] = useState('');
+  const [sessionError, setSessionError] = useState('');
 
   const loadFinancers = useCallback(async () => {
     if (!isPrimary) {
@@ -102,6 +103,7 @@ export function AdministratorPanel({
   async function revokeOtherDevices() {
     setBusy(true);
     setSessionMsg('');
+    setSessionError('');
     try {
       const count = await rpc<number>('finance_revoke_other_sessions');
       const msg =
@@ -112,7 +114,7 @@ export function AdministratorPanel({
       onNotify?.(msg);
       await loadFinancers();
     } catch (cause) {
-      setSessionMsg(cause instanceof Error ? cause.message : 'Unable to lock other sessions.');
+      setSessionError(cause instanceof Error ? cause.message : 'Unable to lock other sessions.');
     } finally {
       setBusy(false);
     }
@@ -140,6 +142,7 @@ export function AdministratorPanel({
             {sessionMsg}
           </div>
         )}
+        <ErrorText message={sessionError} />
         {!isPrimary ? (
           <p className="muted" style={{lineHeight: 1.6}}>
             Signed in as co-financer ({profile?.email || 'verified'}). You can manage clients, loans, and repayments. Adding/revoking financers and full-ledger purge are reserved for the Primary Administrator.
