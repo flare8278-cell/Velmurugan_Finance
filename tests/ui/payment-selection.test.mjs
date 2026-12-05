@@ -290,3 +290,19 @@ test('App.tsx renders two separate Interest and Capital category boxes for month
   assert.match(appCode, /id="payment-modal-capital-input"/);
   assert.match(appCode, /finance_record_monthly_split_payment/);
 });
+
+test('Get money modal exposes payment date picker for past payments and SQL supports backdated recalculation', () => {
+  const appCode = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
+  assert.match(appCode, /id="payment-modal-date-input"/);
+  assert.match(appCode, /min=\{selectedPaymentLoan\?\.disbursed_on \|\| undefined\}/);
+  assert.match(appCode, /max=\{data\.business_date \|\| businessDate\(\)\}/);
+  assert.match(appCode, /p_date:\s*paidOnDate/);
+
+  const sql = readFileSync(
+    resolve(root, 'supabase/migrations/20261205130000_backdated_payments.sql'),
+    'utf8'
+  );
+  assert.match(sql, /Payment date cannot be in the future/);
+  assert.match(sql, /Payment date cannot be before the loan disbursement date/);
+  assert.match(sql, /recalculate_monthly_charges_after/);
+});

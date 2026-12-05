@@ -130,5 +130,5 @@ test('App.tsx renders Collections by date summary, inline day breakdown, and fil
   assert.doesNotMatch(appCode, /var\(--teal-dark\)/);
   assert.doesNotMatch(appCode, /var\(--muted\)/);
   assert.match(appCode, /setPaymentLoan\(e\.target\.value\);\s*setPaymentAmount\(''\)/);
-  assert.match(appCode, /p_date:\s*data\.business_date \|\| businessDate\(\)/);
+  assert.match(appCode, /p_date:\s*paidOnDate/);
 });

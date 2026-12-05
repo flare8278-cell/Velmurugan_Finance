@@ -225,6 +225,7 @@ export default function App() {
   const [paymentCapitalAmount, setPaymentCapitalAmount] = useState('');
   const [paymentClient, setPaymentClient] = useState('');
   const [paymentLoan, setPaymentLoan] = useState('');
+  const [paymentDate, setPaymentDate] = useState(() => businessDate());
   const [loanTermsMode, setLoanTermsMode] = useState<'monthly_remaining_v1' | 'installment_flat_v2'>('monthly_remaining_v1');
   const [loanInstallmentFrequency, setLoanInstallmentFrequency] = useState<InstallmentFrequency>('monthly');
   const [loanAmountDraft, setLoanAmountDraft] = useState('');
@@ -296,6 +297,7 @@ export default function App() {
   const clearPaymentDrafts = useCallback(() => {
     setPaymentClient('');
     setPaymentLoan('');
+    setPaymentDate('');
     clearPaymentAmounts();
   }, [clearPaymentAmounts]);
 
@@ -933,6 +935,7 @@ export default function App() {
     const initialPayment = resolveInitialPaymentSelection(data.loans, client, loan);
     setPaymentClient(initialPayment.clientId);
     setPaymentLoan(initialPayment.loanId);
+    setPaymentDate(data.business_date || businessDate());
     clearPaymentAmounts();
     requestId.current = crypto.randomUUID();
     setModal(kind);
@@ -1047,6 +1050,21 @@ export default function App() {
           notify('Loan saved to Supabase.');
         }
       } else if (modal === 'payment') {
+        const effectiveBizDate = data.business_date || businessDate();
+        const paidOnDate = String(f.get('date') || paymentDate || effectiveBizDate).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOnDate)) {
+          throw Error('Select a valid payment date.');
+        }
+        if (paidOnDate > effectiveBizDate) {
+          throw Error('Payment date cannot be in the future.');
+        }
+        if (selectedPaymentLoan && paidOnDate < selectedPaymentLoan.disbursed_on) {
+          throw Error(
+            `Payment date cannot be before loan disbursement date (${date(
+              selectedPaymentLoan.disbursed_on
+            )}).`
+          );
+        }
         if (selectedPaymentLoan && !selectedPaymentIsInstallment) {
           if (monthlySplitPreview.validationError) {
             throw Error(monthlySplitPreview.validationError);
@@ -1058,25 +1076,25 @@ export default function App() {
             p_loan: f.get('loan'),
             p_interest_paid: interestPaid,
             p_principal_paid: principalPaid,
-            p_date: data.business_date || businessDate(),
+            p_date: paidOnDate,
             p_method: f.get('method'),
             p_reference: f.get('reference') || ''
           });
           setReceipt(result);
           notify(
-            `Payment saved (Interest ${money(interestPaid)}, Capital ${money(principalPaid)}).`
+            `Payment saved for ${date(paidOnDate)} (Interest ${money(interestPaid)}, Capital ${money(principalPaid)}).`
           );
         } else {
           const result = await rpc<Payment>('finance_record_payment', {
             p_request: requestId.current,
             p_loan: f.get('loan'),
             p_amount: Number(f.get('amount')),
-            p_date: data.business_date || businessDate(),
+            p_date: paidOnDate,
             p_method: f.get('method'),
             p_reference: f.get('reference') || ''
           });
           setReceipt(result);
-          notify('Payment saved. Interest cleared before capital.');
+          notify(`Payment saved for ${date(paidOnDate)}. Interest cleared before capital.`);
         }
       } else if (modal === 'credentials') {
         if (!vaultKey)
@@ -3565,6 +3583,32 @@ export default function App() {
                         </option>
                       ))}
                     </select>
+                  </label>
+
+                  <label htmlFor="payment-modal-date-input">
+                    Payment date
+                    <input
+                      id="payment-modal-date-input"
+                      name="date"
+                      type="date"
+                      required
+                      disabled={!visiblePaymentLoans.length}
+                      min={selectedPaymentLoan?.disbursed_on || undefined}
+                      max={data.business_date || businessDate()}
+                      value={paymentDate || data.business_date || businessDate()}
+                      onChange={e => setPaymentDate(e.currentTarget.value)}
+                    />
+                    <small style={{fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4, display: 'block'}}>
+                      {paymentDate && paymentDate < (data.business_date || businessDate())
+                        ? `Recording past payment for ${date(paymentDate)}${
+                            !selectedPaymentIsInstallment && capitalPortionPaise > 0
+                              ? ' · monthly interest charges after this date will recalculate from reduced capital.'
+                              : '.'
+                          }`
+                        : `Defaults to today (${date(data.business_date || businessDate())}). Choose any past date from ${
+                            selectedPaymentLoan ? date(selectedPaymentLoan.disbursed_on) : 'disbursement'
+                          } onward.`}
+                    </small>
                   </label>
 
                   {visiblePaymentLoans.length === 0 && (
