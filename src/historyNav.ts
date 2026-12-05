@@ -3,6 +3,7 @@ import type {Page} from './types.ts';
 export type AppHistoryView = {
   __vmcNav: true;
   page: Page;
+  overviewTab?: 'sheet';
   chosenClient: string;
   selectedLoanId: string | null;
   loansFilter: 'active' | 'closed';
@@ -38,6 +39,7 @@ export const DEFAULT_HISTORY_VIEW: AppHistoryView = {
 export function normalizeHistoryView(
   input: {
     page: Page;
+    overviewTab?: 'summary' | 'sheet';
     chosenClient?: string;
     selectedLoanId?: string | null;
     loansFilter?: 'active' | 'closed';
@@ -47,10 +49,12 @@ export function normalizeHistoryView(
 ): AppHistoryView {
   const allowed = owner ? OWNER_PAGES : BORROWER_PAGES;
   const page = allowed.includes(input.page) ? input.page : 'overview';
+  const showOverviewSheet = owner && page === 'overview' && input.overviewTab === 'sheet';
 
   return {
     __vmcNav: true,
     page,
+    ...(showOverviewSheet ? {overviewTab: 'sheet' as const} : {}),
     chosenClient:
       owner && (page === 'loans' || page === 'reports')
         ? input.chosenClient || ''
@@ -75,6 +79,7 @@ export function areHistoryViewsEqual(
 ): boolean {
   return (
     a.page === b.page &&
+    (a.overviewTab === 'sheet') === (b.overviewTab === 'sheet') &&
     a.chosenClient === b.chosenClient &&
     a.selectedLoanId === b.selectedLoanId &&
     a.loansFilter === b.loansFilter &&
@@ -95,6 +100,9 @@ export function readHistoryView(state: unknown): AppHistoryView | null {
   return {
     __vmcNav: true,
     page: raw.page as Page,
+    ...(raw.page === 'overview' && raw.overviewTab === 'sheet'
+      ? {overviewTab: 'sheet' as const}
+      : {}),
     chosenClient: typeof raw.chosenClient === 'string' ? raw.chosenClient : '',
     selectedLoanId:
       typeof raw.selectedLoanId === 'string' ? raw.selectedLoanId : null,

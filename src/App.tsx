@@ -43,9 +43,21 @@ import {
   ChevronRightIcon,
   ArrowRightIcon,
   LockIcon,
-  ShieldIcon
+  ShieldIcon,
+  SheetIcon,
+  DownloadIcon,
+  PrinterIcon
 } from './icons';
 import {generateDocxArchive, downloadDocx} from './docxArchive';
+import {
+  buildOverviewCsv,
+  buildOverviewExcelSheet,
+  buildOverviewXlsx,
+  downloadOverviewCsv,
+  downloadOverviewXlsx,
+  type OverviewSheetFilter,
+  type OverviewSheetSort
+} from './overviewSheet';
 import {calculateMonthlyRateInstallments} from './installments';
 import {
   allocateLoanInstallments,
@@ -185,6 +197,9 @@ export default function App() {
   const [sessionPresent, setSessionPresent] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [page, setPage] = useState<Page>(() => initialHistoryView.page);
+  const [overviewTab, setOverviewTab] = useState<'summary' | 'sheet'>(() =>
+    initialHistoryView.overviewTab === 'sheet' ? 'sheet' : 'summary'
+  );
   const [data, setData] = useState<Workspace>(empty);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -289,6 +304,7 @@ export default function App() {
     syncPromiseRef.current = null;
     setData(empty);
     setPage('overview');
+    setOverviewTab('summary');
     setVaultKey(null);
     setVaultRow(null);
     setModal(null);
@@ -633,7 +649,7 @@ export default function App() {
   }, [profile, owner, page]);
 
   const currentHistoryView = normalizeHistoryView(
-    {page, chosenClient, selectedLoanId, loansFilter, collectionDate},
+    {page, overviewTab, chosenClient, selectedLoanId, loansFilter, collectionDate},
     owner
   );
   const currentHistoryViewRef = useRef(currentHistoryView);
@@ -655,6 +671,7 @@ export default function App() {
       setReceipt(null);
       setFormError('');
       setPage(nextView.page);
+      setOverviewTab(nextView.overviewTab === 'sheet' ? 'sheet' : 'summary');
       setChosenClient(nextView.chosenClient);
       setSelectedLoanId(nextView.selectedLoanId);
       setLoansFilter(nextView.loansFilter);
@@ -662,6 +679,7 @@ export default function App() {
 
       if (
         prevView.page !== nextView.page ||
+        (prevView.overviewTab === 'sheet') !== (nextView.overviewTab === 'sheet') ||
         prevView.chosenClient !== nextView.chosenClient ||
         prevView.selectedLoanId !== nextView.selectedLoanId
       ) {
@@ -681,11 +699,12 @@ export default function App() {
     }
 
     const normalized = normalizeHistoryView(
-      {page, chosenClient, selectedLoanId, loansFilter, collectionDate},
+      {page, overviewTab, chosenClient, selectedLoanId, loansFilter, collectionDate},
       owner
     );
     const needsClamp =
       normalized.page !== page ||
+      (normalized.overviewTab === 'sheet' ? 'sheet' : 'summary') !== overviewTab ||
       (owner &&
         (normalized.page === 'loans' || normalized.page === 'reports') &&
         normalized.chosenClient !== chosenClient) ||
@@ -701,6 +720,8 @@ export default function App() {
 
     if (needsClamp) {
       if (normalized.page !== page) setPage(normalized.page);
+      const nextTab = normalized.overviewTab === 'sheet' ? 'sheet' : 'summary';
+      if (nextTab !== overviewTab) setOverviewTab(nextTab);
       if (
         owner &&
         (normalized.page === 'loans' || normalized.page === 'reports') &&
@@ -757,6 +778,7 @@ export default function App() {
     canEnterWorkspace,
     owner,
     page,
+    overviewTab,
     chosenClient,
     selectedLoanId,
     loansFilter,
@@ -1352,6 +1374,7 @@ export default function App() {
           onClick={e => {
             e.preventDefault();
             setPage('overview');
+            setOverviewTab('summary');
             setMobile(false);
           }}
         >
@@ -1381,6 +1404,9 @@ export default function App() {
               className={'nav-item ' + (page === p ? 'active' : '')}
               onClick={() => {
                 setPage(p);
+                if (p === 'overview') {
+                  setOverviewTab('summary');
+                }
                 setMobile(false);
                 if (owner && p === 'loans') {
                   setChosenClient('');
@@ -1518,6 +1544,16 @@ export default function App() {
                         <>
                           <button
                             type="button"
+                            className={'button ' + (overviewTab === 'sheet' ? 'primary' : 'secondary')}
+                            onClick={() =>
+                              setOverviewTab(prev => (prev === 'sheet' ? 'summary' : 'sheet'))
+                            }
+                          >
+                            <SheetIcon size={15} />{' '}
+                            {overviewTab === 'sheet' ? 'Overview summary' : 'Excel sheet'}
+                          </button>
+                          <button
+                            type="button"
                             className="button secondary"
                             onClick={() => open('payment')}
                           >
@@ -1533,100 +1569,146 @@ export default function App() {
                         </>
                       }
                     />
-                    <section className="welcome-banner">
-                      <p className="eyebrow">YOUR FINANCE, IN HARMONY</p>
-                      <h2>
-                        A clear picture.
-                        <br />
-                        <em>A confident next step.</em>
-                      </h2>
-                      <p>
-                        Keep every client’s financial journey organised. Your records are saved securely in Supabase.
-                      </p>
-                      <span aria-hidden="true">₹</span>
-                    </section>
-                    <div className="stats">
-                      <Stat
-                        label="Capital remaining"
-                        value={money(totals.capital)}
-                        hint="After principal repayments · Click to view loans"
-                        feature
-                        onClick={() => {
-                          setChosenClient('');
-                          setPage('loans');
-                        }}
-                      />
-                      <Stat
-                        label="Unpaid interest"
-                        value={money(totals.interest)}
-                        hint="Posted charges less payments · Click for collections"
-                        onClick={() => {
-                          setCollectionDate('');
-                          setPage('collections');
-                        }}
-                      />
-                      <Stat
-                        label="Next interest estimate"
-                        value={money(totals.monthly)}
-                        hint="At current capital and rates · Click for statements"
-                        onClick={() => setPage('reports')}
-                      />
-                      <Stat
-                        label="Clients"
-                        value={String(data.clients.length)}
-                        hint="Individual client records · Click to view clients"
-                        onClick={() => setPage('clients')}
-                      />
+                    <div className="overview-mode-tabs" role="tablist" aria-label="Overview view mode">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={overviewTab === 'summary'}
+                        className={'overview-mode-tab ' + (overviewTab === 'summary' ? 'active' : '')}
+                        onClick={() => setOverviewTab('summary')}
+                      >
+                        Dashboard summary
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={overviewTab === 'sheet'}
+                        className={'overview-mode-tab ' + (overviewTab === 'sheet' ? 'active' : '')}
+                        onClick={() => setOverviewTab('sheet')}
+                      >
+                        <SheetIcon size={14} /> Client Excel sheet
+                        {toPaise(totals.interest) > 0 && (
+                          <span className="overview-tab-pill">{money(totals.interest)} unpaid</span>
+                        )}
+                      </button>
                     </div>
-                    <div className="dashboard-grid">
-                      <section className="panel">
-                        <div className="panel-head">
-                          <h2>Client accounts</h2>
-                          <button
-                            type="button"
-                            className="text-button"
+                    {overviewTab === 'sheet' ? (
+                      <OwnerOverviewExcelSheet
+                        workspace={data}
+                        businessDateValue={data.business_date || businessDate()}
+                        onBackSummary={() => setOverviewTab('summary')}
+                        onDetail={c => openDetail(c)}
+                        onPayment={l => open('payment', l.client_id, l.id)}
+                        onGiveMoney={cid => open('loan', cid)}
+                        onNotify={notify}
+                      />
+                    ) : (
+                      <>
+                        <section className="welcome-banner">
+                          <p className="eyebrow">YOUR FINANCE, IN HARMONY</p>
+                          <h2>
+                            A clear picture.
+                            <br />
+                            <em>A confident next step.</em>
+                          </h2>
+                          <p>
+                            Keep every client’s financial journey organised. Your records are saved securely in Supabase.
+                          </p>
+                          <span aria-hidden="true">₹</span>
+                        </section>
+                        <div className="stats">
+                          <Stat
+                            label="Capital remaining"
+                            value={money(totals.capital)}
+                            hint="After principal repayments · Click to view loans"
+                            feature
+                            onClick={() => {
+                              setChosenClient('');
+                              setPage('loans');
+                            }}
+                          />
+                          <Stat
+                            label="Unpaid interest"
+                            value={money(totals.interest)}
+                            hint="Posted charges less payments · Click for collections"
+                            onClick={() => {
+                              setCollectionDate('');
+                              setPage('collections');
+                            }}
+                          />
+                          <Stat
+                            label="Next interest estimate"
+                            value={money(totals.monthly)}
+                            hint="At current capital and rates · Click for statements"
+                            onClick={() => setPage('reports')}
+                          />
+                          <Stat
+                            label="Clients"
+                            value={String(data.clients.length)}
+                            hint="Individual client records · Click to view clients"
                             onClick={() => setPage('clients')}
-                          >
-                            View all <ChevronRightIcon size={13} />
-                          </button>
+                          />
                         </div>
-                        <ClientTable
-                          clients={data.clients.slice(0, 5)}
-                          loans={data.loans}
-                          onView={id => {
-                            setChosenClient(id);
-                            setPage('loans');
-                          }}
-                          onDetail={c => openDetail(c)}
-                        />
-                      </section>
-                      <section className="panel">
-                        <div className="panel-head">
-                          <h2>Your next steps</h2>
+                        <div className="dashboard-grid">
+                          <section className="panel">
+                            <div className="panel-head">
+                              <h2>Client accounts</h2>
+                              <div style={{display: 'flex', alignItems: 'center', gap: 12}}>
+                                <button
+                                  type="button"
+                                  className="text-button"
+                                  onClick={() => setOverviewTab('sheet')}
+                                >
+                                  <SheetIcon size={13} /> Excel sheet
+                                </button>
+                                <button
+                                  type="button"
+                                  className="text-button"
+                                  onClick={() => setPage('clients')}
+                                >
+                                  View all <ChevronRightIcon size={13} />
+                                </button>
+                              </div>
+                            </div>
+                            <ClientTable
+                              clients={data.clients.slice(0, 5)}
+                              loans={data.loans}
+                              onView={id => {
+                                setChosenClient(id);
+                                setPage('loans');
+                              }}
+                              onDetail={c => openDetail(c)}
+                            />
+                          </section>
+                          <section className="panel">
+                            <div className="panel-head">
+                              <h2>Your next steps</h2>
+                            </div>
+                            <div className="panel-body steps">
+                              <p>
+                                <b>01</b>Create a client and their loans.
+                              </p>
+                              <p>
+                                <b>02</b>Set up your encrypted secret wallet.
+                              </p>
+                              <p>
+                                <b>03</b>Create the client’s ID and password.
+                              </p>
+                              <p>
+                                <b>04</b>Record repayments and reconcile balances.
+                              </p>
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => setPage('wallet')}
+                              >
+                                Open secret wallet <ChevronRightIcon size={13} />
+                              </button>
+                            </div>
+                          </section>
                         </div>
-                        <div className="panel-body steps">
-                          <p>
-                            <b>01</b>Create a client and their loans.
-                          </p>
-                          <p>
-                            <b>02</b>Set up your encrypted secret wallet.
-                          </p>
-                          <p>
-                            <b>03</b>Create the client’s ID and password.
-                          </p>
-                          <p>
-                            <b>04</b>Record repayments and reconcile balances.
-                          </p>
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => setPage('wallet')}
-                          >
-                            Open secret wallet <ChevronRightIcon size={13} />
-                          </button>
-                        </div>
-                      </section>
-                    </div>
+                      </>
+                    )}
                   </>
                 ) : (
                   <BorrowerHomeView
@@ -4047,6 +4129,374 @@ function Stat({
       </div>
       <strong>{value}</strong>
       {hint && <small>{hint}</small>}
+    </section>
+  );
+}
+
+function OwnerOverviewExcelSheet({
+  workspace,
+  businessDateValue,
+  onBackSummary,
+  onDetail,
+  onPayment,
+  onGiveMoney,
+  onNotify
+}: {
+  workspace: Workspace;
+  businessDateValue: string;
+  onBackSummary: () => void;
+  onDetail: (c: Client) => void;
+  onPayment: (l: Loan) => void;
+  onGiveMoney: (clientId: string) => void;
+  onNotify: (msg: string) => void;
+}) {
+  const [filter, setFilter] = useState<OverviewSheetFilter>('all');
+  const [sort, setSort] = useState<OverviewSheetSort>('unpaid_first');
+  const [sheetSearch, setSheetSearch] = useState('');
+
+  const model = buildOverviewExcelSheet(workspace, {
+    filter,
+    sort,
+    search: sheetSearch,
+    businessDate: businessDateValue
+  });
+  const summary = model.portfolioSummary;
+  const totals = model.visibleTotals;
+
+  const filterOptions: {id: OverviewSheetFilter; label: string; count: number}[] = [
+    {id: 'all', label: 'All loans & clients', count: summary.totalLoansCount || summary.totalClientsCount},
+    {id: 'unpaid_interest', label: 'Unpaid interest', count: summary.unpaidLoansCount},
+    {id: 'paid_interest', label: 'Interest cleared', count: summary.paidLoansCount},
+    {id: 'active', label: 'Active loans', count: summary.activeLoansCount},
+    {id: 'closed', label: 'Closed', count: summary.closedLoansCount}
+  ];
+
+  return (
+    <section className="panel excel-sheet-panel">
+      <div className="excel-print-header">
+        <strong>VELMURUGAN CAPITAL — CLIENT INTEREST & CAPITAL EXCEL SHEET</strong>
+        <span>
+          As of {date(businessDateValue)} · Clients: {summary.totalClientsCount} · Unpaid Interest Members:{' '}
+          {summary.unpaidInterestMembersCount} · Interest Cleared (Active): {summary.paidInterestMembersCount} · Closed:{' '}
+          {summary.closedMembersCount} · Capital Remaining: {money(fromPaise(summary.totalCapitalRemainingPaise))} · Unpaid Interest:{' '}
+          {money(fromPaise(summary.totalInterestUnpaidPaise))}
+        </span>
+      </div>
+
+      <div className="panel-head excel-sheet-head">
+        <div>
+          <h2>
+            Client Interest & Capital Excel Sheet{' '}
+            <small>
+              {totals.clientCount} {totals.clientCount === 1 ? 'client' : 'clients'} ·{' '}
+              {totals.loanCount} {totals.loanCount === 1 ? 'loan' : 'loans'}
+            </small>
+          </h2>
+          <p className="muted" style={{marginTop: 4, fontSize: 12.5}}>
+            All loans for the same client stay grouped together consecutively — any newly added loan appears right under that client.
+          </p>
+        </div>
+        <div className="excel-sheet-actions">
+          <button type="button" className="button secondary small" onClick={onBackSummary}>
+            ← Overview summary
+          </button>
+          <button
+            type="button"
+            className="button primary small"
+            onClick={() => {
+              const bytes = buildOverviewXlsx(model);
+              downloadOverviewXlsx(
+                `velmurugan-capital-overview-sheet-${businessDateValue || businessDate()}.xlsx`,
+                bytes
+              );
+              onNotify('Excel sheet (.xlsx) downloaded.');
+            }}
+          >
+            <DownloadIcon size={14} /> Download Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            className="button secondary small"
+            onClick={() => {
+              const csv = buildOverviewCsv(model);
+              downloadOverviewCsv(
+                `velmurugan-capital-overview-sheet-${businessDateValue || businessDate()}.csv`,
+                csv
+              );
+              onNotify('Spreadsheet (.csv) downloaded.');
+            }}
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            className="button secondary small"
+            onClick={() => window.print()}
+          >
+            <PrinterIcon size={14} /> Print hard copy
+          </button>
+        </div>
+      </div>
+
+      <div className="excel-sheet-kpi-grid">
+        <div className="excel-kpi-card">
+          <small>Total members</small>
+          <strong>{summary.totalClientsCount}</strong>
+          <span>{summary.borrowersWithLoansCount} with loans</span>
+        </div>
+        <div className={'excel-kpi-card ' + (summary.unpaidInterestMembersCount > 0 ? 'alert' : '')}>
+          <small>Members yet to pay interest</small>
+          <strong>{summary.unpaidInterestMembersCount}</strong>
+          <span>
+            {summary.overdueMembersCount > 0
+              ? `${summary.overdueMembersCount} overdue · `
+              : ''}
+            {money(fromPaise(summary.totalInterestUnpaidPaise))} unpaid
+          </span>
+        </div>
+        <div className="excel-kpi-card ok">
+          <small>Members interest paid / cleared</small>
+          <strong>{summary.paidInterestMembersCount}</strong>
+          <span>
+            {summary.closedMembersCount > 0
+              ? `+ ${summary.closedMembersCount} closed · `
+              : ''}
+            {money(fromPaise(summary.totalInterestPaidPaise))} total paid
+          </span>
+        </div>
+        <div className="excel-kpi-card">
+          <small>Total capital remaining</small>
+          <strong>{money(fromPaise(summary.totalCapitalRemainingPaise))}</strong>
+          <span>
+            Out of {money(fromPaise(summary.totalOriginalPrincipalPaise))} disbursed
+          </span>
+        </div>
+      </div>
+
+      <div className="excel-sheet-toolbar">
+        <div className="excel-sheet-filters" role="group" aria-label="Filter Excel sheet rows">
+          {filterOptions.map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              className={'excel-filter-chip ' + (filter === opt.id ? 'active' : '')}
+              onClick={() => setFilter(opt.id)}
+            >
+              {opt.label} <span>{opt.count}</span>
+            </button>
+          ))}
+        </div>
+        <div className="excel-sheet-controls">
+          <select
+            aria-label="Sort Excel sheet by"
+            value={sort}
+            onChange={e => setSort(e.target.value as OverviewSheetSort)}
+          >
+            <option value="unpaid_first">Sort: Unpaid interest first</option>
+            <option value="client_name">Sort: Client name (A–Z)</option>
+            <option value="capital_desc">Sort: Capital remaining (High–Low)</option>
+            <option value="due_date">Sort: Earliest due date</option>
+          </select>
+          <input
+            type="search"
+            className="search"
+            placeholder="Search client name, ID or phone…"
+            value={sheetSearch}
+            onChange={e => setSheetSearch(e.target.value)}
+            aria-label="Search client Excel sheet"
+          />
+        </div>
+      </div>
+
+      <div className="excel-sheet-wrap">
+        <table className="excel-sheet-table">
+          <thead>
+            <tr>
+              <th>S.No</th>
+              <th>Client</th>
+              <th>Loan & Type</th>
+              <th>Disbursed</th>
+              <th>Due Date</th>
+              <th>Rate</th>
+              <th className="num">Loan Amount</th>
+              <th className="num">Next Interest</th>
+              <th className="num">Interest Paid</th>
+              <th className="num">Interest Unpaid</th>
+              <th className="num">Capital Remaining</th>
+              <th className="num">Total Balance</th>
+              <th>Last Paid</th>
+              <th>Status</th>
+              <th className="excel-col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {model.rows.length === 0 ? (
+              <tr>
+                <td colSpan={15}>
+                  <p className="empty">No client loans match this filter or search.</p>
+                </td>
+              </tr>
+            ) : (
+              model.rows.map((row, idx) => {
+                if (row.kind === 'subtotal') {
+                  return (
+                    <tr
+                      key={`sub-${row.client.id}-${idx}`}
+                      className="excel-row-subtotal"
+                    >
+                      <td></td>
+                      <td colSpan={2}>
+                        <strong>
+                          Client Total — {row.client.name} ({row.loanCount} loans)
+                        </strong>
+                        <small>{row.client.customer_code}</small>
+                      </td>
+                      <td colSpan={3} className="muted">
+                        Grouped client subtotal
+                      </td>
+                      <td className="num">
+                        <strong>{money(fromPaise(row.originalPrincipalPaise))}</strong>
+                      </td>
+                      <td className="num">
+                        <strong>{money(fromPaise(row.estNextInterestPaise))}</strong>
+                      </td>
+                      <td className="num">
+                        <strong>{money(fromPaise(row.interestPaidPaise))}</strong>
+                      </td>
+                      <td className={'num ' + (row.interestUnpaidPaise > 0 ? 'excel-cell-unpaid' : '')}>
+                        <strong>{money(fromPaise(row.interestUnpaidPaise))}</strong>
+                      </td>
+                      <td className="num">
+                        <strong>{money(fromPaise(row.capitalRemainingPaise))}</strong>
+                      </td>
+                      <td className="num">
+                        <strong>{money(fromPaise(row.totalBalancePaise))}</strong>
+                      </td>
+                      <td></td>
+                      <td>
+                        <span className={'excel-status-pill ' + (row.hasUnpaidInterest ? 'unpaid' : 'paid')}>
+                          {row.hasUnpaidInterest ? 'UNPAID' : 'CLEAR'}
+                        </span>
+                      </td>
+                      <td className="excel-col-actions">
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => onGiveMoney(row.client.id)}
+                        >
+                          + Loan
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                const continuation = !row.isFirstForClient;
+                return (
+                  <tr
+                    key={`${row.client.id}-${row.loan?.id || 'none'}`}
+                    className={
+                      (continuation ? 'excel-row-continuation ' : '') +
+                      (row.isLastForClient ? 'excel-row-group-end ' : '')
+                    }
+                  >
+                    <td className="excel-sno">{row.sNo}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="excel-client-btn"
+                        onClick={() => onDetail(row.client)}
+                        title="View client details"
+                      >
+                        <strong>
+                          {continuation ? `↳ ${row.client.name}` : row.client.name}
+                        </strong>
+                        <small>
+                          {row.client.customer_code}
+                          {row.client.phone ? ` · ${row.client.phone}` : ''}
+                          {row.clientLoanCount > 1
+                            ? ` · Loan ${row.loanIndexInClient}/${row.clientLoanCount}`
+                            : ''}
+                        </small>
+                      </button>
+                    </td>
+                    <td>
+                      <strong>{row.loanRef}</strong>
+                      <small>{row.loanTypeLabel}</small>
+                    </td>
+                    <td>{row.disbursedOn ? date(row.disbursedOn) : '—'}</td>
+                    <td>
+                      {row.dueDate ? date(row.dueDate) : row.closed ? 'Settled' : '—'}
+                    </td>
+                    <td>{row.rateLabel}</td>
+                    <td className="num">{money(fromPaise(row.originalPrincipalPaise))}</td>
+                    <td className="num">{money(fromPaise(row.estNextInterestPaise))}</td>
+                    <td className="num excel-cell-paid">
+                      {money(fromPaise(row.interestPaidPaise))}
+                    </td>
+                    <td className={'num ' + (row.interestUnpaidPaise > 0 ? 'excel-cell-unpaid' : '')}>
+                      {money(fromPaise(row.interestUnpaidPaise))}
+                    </td>
+                    <td className="num">{money(fromPaise(row.capitalRemainingPaise))}</td>
+                    <td className="num">
+                      <strong>{money(fromPaise(row.totalBalancePaise))}</strong>
+                    </td>
+                    <td>{row.lastPaidOn ? date(row.lastPaidOn) : '—'}</td>
+                    <td>
+                      <span className={'excel-status-pill ' + row.statusKind}>
+                        {row.statusLabel}
+                      </span>
+                    </td>
+                    <td className="excel-col-actions">
+                      {row.loan && Number(row.loan.balance.max_payment ?? row.loan.balance.total) > 0 ? (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => onPayment(row.loan!)}
+                        >
+                          Collect
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => onGiveMoney(row.client.id)}
+                        >
+                          + Loan
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+          {model.rows.length > 0 && (
+            <tfoot>
+              <tr className="excel-row-grand-total">
+                <td>TOTAL</td>
+                <td>
+                  <strong>
+                    {totals.clientCount} {totals.clientCount === 1 ? 'client' : 'clients'}
+                  </strong>
+                  <small>
+                    {totals.loanCount} {totals.loanCount === 1 ? 'loan' : 'loans'}
+                  </small>
+                </td>
+                <td colSpan={4}>Grand Total</td>
+                <td className="num">{money(fromPaise(totals.originalPrincipalPaise))}</td>
+                <td className="num">{money(fromPaise(totals.estNextInterestPaise))}</td>
+                <td className="num">{money(fromPaise(totals.interestPaidPaise))}</td>
+                <td className="num">{money(fromPaise(totals.interestUnpaidPaise))}</td>
+                <td className="num">{money(fromPaise(totals.capitalRemainingPaise))}</td>
+                <td className="num">{money(fromPaise(totals.totalBalancePaise))}</td>
+                <td colSpan={2}></td>
+                <td className="excel-col-actions"></td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
     </section>
   );
 }

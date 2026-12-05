@@ -1,126 +1,7 @@
 import type {Workspace} from './types';
 import {money, date} from './api';
 import {fromPaise, sumMoney, toPaise} from './borrowerLedger';
-
-// CRC32 Table
-const makeCrcTable = () => {
-  let c: number;
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    c = n;
-    for (let k = 0; k < 8; k++) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[n] = c;
-  }
-  return table;
-};
-
-const crcTable = makeCrcTable();
-
-function crc32(buf: Uint8Array): number {
-  let crc = 0 ^ -1;
-  for (let i = 0; i < buf.length; i++) {
-    crc = (crc >>> 8) ^ crcTable[(crc ^ buf[i]) & 0xff];
-  }
-  return (crc ^ -1) >>> 0;
-}
-
-interface ZipFile {
-  name: string;
-  data: Uint8Array;
-}
-
-function createZip(files: ZipFile[]): Uint8Array {
-  const localChunks: Uint8Array[] = [];
-  const cdEntries: Uint8Array[] = [];
-  let offset = 0;
-  const encoder = new TextEncoder();
-
-  for (const file of files) {
-    const nameBytes = encoder.encode(file.name);
-    const fileCrc = crc32(file.data);
-    const size = file.data.length;
-
-    // Local Header
-    const lh = new Uint8Array(30 + nameBytes.length);
-    const dvLh = new DataView(lh.buffer);
-    dvLh.setUint32(0, 0x04034b50, true);
-    dvLh.setUint16(4, 20, true);
-    dvLh.setUint16(6, 0, true);
-    dvLh.setUint16(8, 0, true); // Stored (no compression)
-    dvLh.setUint16(10, 0, true);
-    dvLh.setUint16(12, 0, true);
-    dvLh.setUint32(14, fileCrc, true);
-    dvLh.setUint32(18, size, true);
-    dvLh.setUint32(22, size, true);
-    dvLh.setUint16(26, nameBytes.length, true);
-    dvLh.setUint16(28, 0, true);
-    lh.set(nameBytes, 30);
-
-    localChunks.push(lh);
-    localChunks.push(file.data);
-
-    // Central Directory Header
-    const cdh = new Uint8Array(46 + nameBytes.length);
-    const dvCdh = new DataView(cdh.buffer);
-    dvCdh.setUint32(0, 0x02014b50, true);
-    dvCdh.setUint16(4, 20, true);
-    dvCdh.setUint16(6, 20, true);
-    dvCdh.setUint16(8, 0, true);
-    dvCdh.setUint16(10, 0, true);
-    dvCdh.setUint16(12, 0, true);
-    dvCdh.setUint16(14, 0, true);
-    dvCdh.setUint32(16, fileCrc, true);
-    dvCdh.setUint32(20, size, true);
-    dvCdh.setUint32(24, size, true);
-    dvCdh.setUint16(28, nameBytes.length, true);
-    dvCdh.setUint16(30, 0, true);
-    dvCdh.setUint16(32, 0, true);
-    dvCdh.setUint16(34, 0, true);
-    dvCdh.setUint16(36, 0, true);
-    dvCdh.setUint32(38, 0, true);
-    dvCdh.setUint32(42, offset, true);
-    cdh.set(nameBytes, 46);
-
-    cdEntries.push(cdh);
-
-    offset += lh.length + file.data.length;
-  }
-
-  const cdOffset = offset;
-  let cdSize = 0;
-  for (const cdh of cdEntries) {
-    cdSize += cdh.length;
-  }
-
-  // End of Central Directory
-  const eocd = new Uint8Array(22);
-  const dvEocd = new DataView(eocd.buffer);
-  dvEocd.setUint32(0, 0x06054b50, true);
-  dvEocd.setUint16(4, 0, true);
-  dvEocd.setUint16(6, 0, true);
-  dvEocd.setUint16(8, files.length, true);
-  dvEocd.setUint16(10, files.length, true);
-  dvEocd.setUint32(12, cdSize, true);
-  dvEocd.setUint32(16, cdOffset, true);
-  dvEocd.setUint16(20, 0, true);
-
-  const totalLength = cdOffset + cdSize + 22;
-  const result = new Uint8Array(totalLength);
-  let pos = 0;
-  for (const chunk of localChunks) {
-    result.set(chunk, pos);
-    pos += chunk.length;
-  }
-  for (const cdh of cdEntries) {
-    result.set(cdh, pos);
-    pos += cdh.length;
-  }
-  result.set(eocd, pos);
-
-  return result;
-}
+import {createZip, downloadBytes} from './zip.ts';
 
 function escapeXml(unsafe: string): string {
   return unsafe
@@ -402,15 +283,9 @@ export function generateDocxArchive(data: Workspace): Uint8Array {
 }
 
 export function downloadDocx(filename: string, bytes: Uint8Array): void {
-  const blob = new Blob([bytes as BlobPart], {
-    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBytes(
+    filename,
+    bytes as BlobPart,
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
 }

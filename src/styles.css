@@ -2385,7 +2385,28 @@ footer {
 }
 
 @media print {
-  .sidebar, .topbar, .actions, .sync-line, footer, .button, .text-button, .menu-toggle {
+  body,
+  .app-shell,
+  .main-shell,
+  .main-content {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .sidebar,
+  .topbar,
+  .actions,
+  .sync-line,
+  footer,
+  .button,
+  .text-button,
+  .menu-toggle,
+  .overview-mode-tabs,
+  .excel-sheet-toolbar,
+  .excel-sheet-actions,
+  .excel-col-actions {
+    display: none !important;
+  }
+  .page-intro {
     display: none !important;
   }
   .main-shell {
@@ -2393,10 +2414,70 @@ footer {
   }
   .main-content {
     padding: 0 !important;
+    max-width: none !important;
   }
   .panel {
     border: none !important;
     box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .excel-print-header {
+    display: flex !important;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 0 10px 0;
+    margin-bottom: 10px;
+    border-bottom: 2px solid #0f172a;
+    color: #0f172a !important;
+  }
+  .excel-print-header strong {
+    font-size: 13px;
+  }
+  .excel-print-header span {
+    font-size: 10.5px;
+    color: #334155 !important;
+  }
+  .excel-sheet-head,
+  .excel-sheet-kpi-grid {
+    display: none !important;
+  }
+  .excel-sheet-wrap {
+    overflow: visible !important;
+    border: 1px solid #94a3b8 !important;
+  }
+  .excel-sheet-table {
+    font-size: 10px !important;
+  }
+  .excel-sheet-table th {
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8 !important;
+    position: static !important;
+  }
+  .excel-sheet-table td {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+  .excel-sheet-table .excel-row-subtotal td {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+  }
+  .excel-sheet-table .excel-row-grand-total td {
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+    font-weight: 700 !important;
+  }
+  .excel-sheet-table td strong,
+  .excel-sheet-table td small {
+    color: #0f172a !important;
+  }
+  .excel-cell-unpaid {
+    color: #991b1b !important;
+  }
+  .excel-cell-paid {
+    color: #065f46 !important;
   }
 }
 
@@ -3367,5 +3448,365 @@ table, .stat strong, .amount, .money, .pill, .allocation strong, .loan-facts str
   }
   .topbar-actions .date-label {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   Overview Client Excel Sheet View
+   ========================================================================== */
+
+.overview-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #101c2a;
+  border: 1px solid var(--line);
+  padding: 5px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.overview-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.overview-mode-tab:hover {
+  color: var(--text);
+  background: rgba(148, 179, 207, 0.08);
+}
+
+.overview-mode-tab.active {
+  background: var(--teal-soft);
+  color: var(--text);
+  border-color: rgba(75, 163, 199, 0.45);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.overview-tab-pill {
+  background: rgba(232, 147, 156, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(232, 147, 156, 0.35);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+
+.excel-print-header {
+  display: none;
+}
+
+.excel-sheet-panel {
+  overflow: hidden;
+}
+
+.excel-sheet-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.excel-sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.excel-sheet-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 24px 0;
+}
+
+.excel-kpi-card {
+  background: #0e1926;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.excel-kpi-card.alert {
+  border-color: rgba(232, 147, 156, 0.38);
+  background: rgba(127, 29, 29, 0.16);
+}
+
+.excel-kpi-card.ok {
+  border-color: rgba(52, 211, 153, 0.32);
+  background: rgba(6, 78, 59, 0.16);
+}
+
+.excel-kpi-card small {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.excel-kpi-card strong {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.excel-kpi-card span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.excel-sheet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 24px;
+}
+
+.excel-sheet-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.excel-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: #0e1926;
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.excel-filter-chip span {
+  background: rgba(148, 179, 207, 0.15);
+  color: var(--text);
+  border-radius: 99px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.excel-filter-chip.active {
+  background: var(--teal-soft);
+  border-color: rgba(75, 163, 199, 0.55);
+  color: var(--text);
+}
+
+.excel-sheet-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.excel-sheet-controls select,
+.excel-sheet-controls .search {
+  min-width: 190px;
+}
+
+.excel-sheet-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+}
+
+.excel-sheet-table {
+  width: 100%;
+  min-width: 1160px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background: #0e1824;
+}
+
+.excel-sheet-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #102434;
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  padding: 10px 10px;
+  border: 1px solid rgba(148, 179, 207, 0.18);
+  white-space: nowrap;
+  text-align: left;
+}
+
+.excel-sheet-table th.num,
+.excel-sheet-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.excel-sheet-table td {
+  padding: 8px 10px;
+  border: 1px solid rgba(148, 179, 207, 0.12);
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.excel-sheet-table td strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.excel-sheet-table td small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.excel-sno {
+  text-align: center;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  width: 44px;
+}
+
+.excel-client-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.excel-client-btn:hover strong {
+  color: var(--teal-text);
+  text-decoration: underline;
+}
+
+.excel-row-continuation td {
+  background: rgba(23, 37, 54, 0.45);
+}
+
+.excel-row-continuation td:nth-child(2) {
+  border-left: 3px solid var(--teal);
+}
+
+.excel-row-group-end td {
+  border-bottom: 2px solid rgba(148, 179, 207, 0.24);
+}
+
+.excel-row-subtotal td {
+  background: #162638;
+  border-top: 1px solid rgba(100, 181, 214, 0.35);
+  border-bottom: 2px solid rgba(100, 181, 214, 0.35);
+}
+
+.excel-row-grand-total td {
+  background: #102434;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 11px 10px;
+  border-top: 2px solid rgba(100, 181, 214, 0.55);
+  border-bottom: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.excel-cell-unpaid {
+  color: #fca5a5 !important;
+  background: rgba(153, 27, 27, 0.18);
+  font-weight: 700;
+}
+
+.excel-cell-paid {
+  color: #6ee7b7 !important;
+}
+
+.excel-status-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  background: rgba(148, 179, 207, 0.14);
+  color: var(--text);
+}
+
+.excel-status-pill.overdue,
+.excel-status-pill.due_today,
+.excel-status-pill.unpaid {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.excel-status-pill.paid {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.excel-status-pill.upcoming {
+  background: rgba(75, 163, 199, 0.14);
+  color: var(--teal-text);
+  border: 1px solid rgba(75, 163, 199, 0.3);
+}
+
+.excel-status-pill.closed {
+  background: rgba(148, 163, 184, 0.15);
+  color: #cbd5e1;
+}
+
+@media (max-width: 960px) {
+  .excel-sheet-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .overview-mode-tabs {
+    width: 100%;
+  }
+  .overview-mode-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .excel-sheet-kpi-grid {
+    grid-template-columns: 1fr;
+    padding: 14px 14px 0;
+  }
+  .excel-sheet-toolbar {
+    padding: 14px;
+  }
+  .excel-sheet-controls,
+  .excel-sheet-controls select,
+  .excel-sheet-controls .search {
+    width: 100%;
+    min-width: 0;
   }
 }
