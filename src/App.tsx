@@ -1,6 +1,7 @@
 import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import type {FormEvent, ReactNode} from 'react';
 import {Login, VerifyEmail, ErrorText} from './Auth';
+import {ThemeToggle} from './ThemeToggle';
 import {AdministratorPanel} from './AdministratorPanel';
 import {ClientContactForm} from './ClientContactForm';
 import {
@@ -1636,6 +1637,7 @@ export default function App() {
           </div>
           <div className="topbar-actions">
             <span className="date-label">{date(data.business_date || businessDate())}</span>
+            <ThemeToggle compact />
             <button
               type="button"
               className="text-button"

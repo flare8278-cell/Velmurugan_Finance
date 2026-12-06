@@ -10,6 +10,7 @@ import {
   wantsTrustedDevice
 } from './api';
 import {ArrowRightIcon} from './icons';
+import {ThemeToggle} from './ThemeToggle';
 import type {Profile} from './types';
 
 const Globe = lazy(() => import('./Globe'));
@@ -47,7 +48,10 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
       </section>
       <section className="login-side">
         <div className="login-card">
-          <span className="mini-mark">V</span>
+          <div className="login-card-top">
+            <span className="mini-mark">V</span>
+            <ThemeToggle compact />
+          </div>
           <h2>Welcome back.</h2>
           <p className="muted">Sign in to your finance workspace.</p>
           <div className="segments" aria-label="Account type" role="group">
@@ -194,7 +198,10 @@ export function VerifyEmail({
   return (
     <main className="center-page">
       <section className="login-card">
-        <span className="mini-mark">✓</span>
+        <div className="login-card-top">
+          <span className="mini-mark">✓</span>
+          <ThemeToggle compact />
+        </div>
         <p className="eyebrow">ONE MORE STEP</p>
         <h2>Verify your sign-in.</h2>
         <p className="muted">
