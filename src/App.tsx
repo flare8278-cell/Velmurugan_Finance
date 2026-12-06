@@ -89,6 +89,7 @@ import {
   summarizeBorrowerHome,
   summarizeClientLoanBoxes,
   summarizeDailyCollections,
+  summarizePaymentLoanDueSchedule,
   toPaise
 } from './borrowerLedger';
 import {
@@ -233,6 +234,7 @@ export default function App() {
   const [paymentClient, setPaymentClient] = useState('');
   const [paymentLoan, setPaymentLoan] = useState('');
   const [paymentDate, setPaymentDate] = useState(() => businessDate());
+  const [showPaymentSchedule, setShowPaymentSchedule] = useState(false);
   const [loanTermsMode, setLoanTermsMode] = useState<'monthly_remaining_v1' | 'installment_flat_v2'>('monthly_remaining_v1');
   const [loanInstallmentFrequency, setLoanInstallmentFrequency] = useState<InstallmentFrequency>('monthly');
   const [loanAmountDraft, setLoanAmountDraft] = useState('');
@@ -972,6 +974,7 @@ export default function App() {
     setPaymentClient(initialPayment.clientId);
     setPaymentLoan(initialPayment.loanId);
     setPaymentDate(data.business_date || businessDate());
+    setShowPaymentSchedule(false);
     clearPaymentAmounts();
     requestId.current = crypto.randomUUID();
     setModal(kind);
@@ -2827,6 +2830,7 @@ export default function App() {
 
       {modal && (
         <ModalFrame
+          wide={modal === 'payment' && showPaymentSchedule}
           title={
             {
               client: 'Add client',
@@ -4297,6 +4301,187 @@ export default function App() {
                   {selectedPaymentLoan &&
                     (() => {
                       const effectiveBizDate = data.business_date || businessDate();
+                      const dueSchedule = summarizePaymentLoanDueSchedule(
+                        selectedPaymentLoan,
+                        data.charges,
+                        selectedPaymentInstallments,
+                        data.payments,
+                        paymentAmount,
+                        monthlySplitPreview.interestPaise,
+                        effectiveBizDate
+                      );
+                      return (
+                        <div className="payment-schedule-card">
+                          <div className="payment-schedule-bar">
+                            <div className="payment-schedule-summary">
+                              <div className="payment-schedule-chips">
+                                <span className="payment-schedule-chip">
+                                  <strong>{dueSchedule.scheduledCount}</strong>{' '}
+                                  {dueSchedule.kind === 'monthly' ? 'posted' : 'scheduled'}
+                                </span>
+                                <span className="payment-schedule-chip is-paid">
+                                  <strong>{dueSchedule.paidCount}</strong> paid
+                                </span>
+                                <span className="payment-schedule-chip is-pending">
+                                  <strong>{dueSchedule.remainingCount}</strong> yet to pay
+                                </span>
+                              </div>
+                              <small className="payment-schedule-target">
+                                {dueSchedule.currentTargetDueOn ? (
+                                  <>
+                                    Currently paying toward:{' '}
+                                    <strong>
+                                      {dueSchedule.currentTargetLabel
+                                        ? `${dueSchedule.currentTargetLabel} · `
+                                        : ''}
+                                      {date(dueSchedule.currentTargetDueOn)}
+                                    </strong>{' '}
+                                    ({money(fromPaise(dueSchedule.currentTargetRemainingPaise))})
+                                  </>
+                                ) : (
+                                  'All scheduled dues paid'
+                                )}
+                              </small>
+                            </div>
+                            <button
+                              type="button"
+                              className="button secondary small"
+                              aria-expanded={showPaymentSchedule}
+                              onClick={() => setShowPaymentSchedule(s => !s)}
+                            >
+                              {showPaymentSchedule ? 'Hide due schedule' : 'View due schedule'}
+                            </button>
+                          </div>
+
+                          {showPaymentSchedule && (
+                            <div className="payment-schedule-table-wrap table-scroll">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>#</th>
+                                    <th>Due date</th>
+                                    <th>
+                                      {dueSchedule.kind === 'installment'
+                                        ? 'Principal'
+                                        : 'Capital basis'}
+                                    </th>
+                                    <th>
+                                      {dueSchedule.kind === 'installment'
+                                        ? 'Interest'
+                                        : 'Interest due'}
+                                    </th>
+                                    <th>Total due</th>
+                                    <th>Paid</th>
+                                    <th>Remaining</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {dueSchedule.rows.map(row => (
+                                    <tr
+                                      key={row.key}
+                                      className={
+                                        (row.draftAppliedPaise > 0
+                                          ? 'schedule-row-applying '
+                                          : '') +
+                                        (row.isCurrentTarget ? 'schedule-row-current' : '')
+                                      }
+                                    >
+                                      <td>
+                                        <strong>{row.numberLabel}</strong>
+                                      </td>
+                                      <td>{date(row.dueOn)}</td>
+                                      <td className="num">
+                                        {money(fromPaise(row.principalPaise))}
+                                      </td>
+                                      <td className="num">
+                                        {money(fromPaise(row.interestPaise))}
+                                      </td>
+                                      <td className="num">
+                                        <strong>{money(fromPaise(row.totalDuePaise))}</strong>
+                                      </td>
+                                      <td className="num">
+                                        {money(fromPaise(row.paidPaise))}
+                                      </td>
+                                      <td className="num">
+                                        {money(fromPaise(row.remainingPaise))}
+                                      </td>
+                                      <td>
+                                        <div className="installment-status-cell">
+                                          <span
+                                            className={
+                                              'borrower-charge-badge ' +
+                                              chargeBadgeTone(row.status)
+                                            }
+                                          >
+                                            {row.statusLabel}
+                                          </span>
+                                          {row.isCurrentTarget && (
+                                            <span className="schedule-applying-pill is-target">
+                                              {row.isUpcomingForecast
+                                                ? 'Next due'
+                                                : 'Paying next'}
+                                            </span>
+                                          )}
+                                          {row.draftAppliedPaise > 0 && (
+                                            <span className="schedule-applying-pill">
+                                              +{money(fromPaise(row.draftAppliedPaise))}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td>
+                                        {!row.isPaid && row.remainingPaise > 0 ? (
+                                          <button
+                                            type="button"
+                                            className="quick-fill-btn"
+                                            onClick={() => {
+                                              if (dueSchedule.kind === 'installment') {
+                                                setPaymentAmount(
+                                                  String(
+                                                    fromPaise(row.cumulativeRemainingPaise)
+                                                  )
+                                                );
+                                              } else {
+                                                setPaymentInterestAmount(
+                                                  String(
+                                                    fromPaise(row.cumulativeRemainingPaise)
+                                                  )
+                                                );
+                                              }
+                                            }}
+                                          >
+                                            {dueSchedule.kind === 'installment'
+                                              ? `Pay thru ${row.numberLabel}`
+                                              : row.isUpcomingForecast
+                                              ? 'Fill next est.'
+                                              : `Clear thru ${row.numberLabel}`}
+                                          </button>
+                                        ) : (
+                                          <small className="muted">—</small>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                  {!dueSchedule.rows.length && (
+                                    <tr>
+                                      <td colSpan={9} className="empty">
+                                        No due schedule entries posted yet for this loan.
+                                      </td>
+                                    </tr>
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                  {selectedPaymentLoan &&
+                    (() => {
+                      const effectiveBizDate = data.business_date || businessDate();
                       const instLedger = selectedPaymentIsInstallment
                         ? allocateLoanInstallments(
                             selectedPaymentLoan,
@@ -4453,14 +4638,14 @@ export default function App() {
                             {!selectedPaymentIsInstallment && (
                               <div className="repayment-row">
                                 <span>Total Receipt Amount:</span>
-                                <strong style={{color: '#f0f6fc'}}>
+                                <strong style={{color: 'var(--text)'}}>
                                   {money(fromPaise(monthlySplitPreview.totalPaise))}
                                 </strong>
                               </div>
                             )}
                             <div className="repayment-row highlight">
                               <span>New Remaining Principal:</span>
-                              <strong style={{color: '#f0f6fc'}}>
+                              <strong style={{color: 'var(--text)'}}>
                                 {money(
                                   fromPaise(
                                     Math.max(
@@ -5785,10 +5970,12 @@ function Field({
 function ModalFrame({
   title,
   onClose,
+  wide = false,
   children
 }: {
   title: string;
   onClose: () => void;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -5799,6 +5986,7 @@ function ModalFrame({
   return (
     <dialog
       ref={ref}
+      className={wide ? 'dialog-wide' : undefined}
       onCancel={e => {
         e.preventDefault();
         onClose();

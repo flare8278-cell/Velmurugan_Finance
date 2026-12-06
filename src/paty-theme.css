@@ -1337,3 +1337,150 @@ dialog {
   border-radius: 999px;
   font-family: var(--font-body);
 }
+
+/* ==========================================================================
+   Get Money Modal — Due Schedule & Paid Status Breakdown Option
+   ========================================================================== */
+dialog.dialog-wide {
+  max-width: 820px;
+}
+
+.payment-schedule-card {
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.payment-schedule-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  flex-wrap: wrap;
+}
+
+.payment-schedule-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.payment-schedule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.payment-schedule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(21, 88, 201, 0.16);
+  color: var(--teal-text);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+}
+
+.payment-schedule-chip.is-paid {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.28);
+}
+
+.payment-schedule-chip.is-pending {
+  background: rgba(212, 255, 36, 0.14);
+  color: #d4ff24;
+  border-color: rgba(212, 255, 36, 0.36);
+}
+
+html[data-theme="light"] .payment-schedule-chip {
+  background: #e8f0fe;
+  color: #1558c9;
+  border-color: rgba(21, 88, 201, 0.24);
+}
+
+html[data-theme="light"] .payment-schedule-chip.is-paid {
+  background: #d1fae5;
+  color: #065f46;
+  border-color: rgba(5, 150, 105, 0.26);
+}
+
+html[data-theme="light"] .payment-schedule-chip.is-pending {
+  background: #d4ff24;
+  color: #030407;
+  border-color: rgba(3, 4, 7, 0.22);
+}
+
+.payment-schedule-target {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.payment-schedule-target strong {
+  color: var(--text);
+}
+
+.payment-schedule-table-wrap {
+  max-height: 290px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.payment-schedule-table-wrap th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 12px;
+  font-size: 10px;
+}
+
+.payment-schedule-table-wrap td {
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.schedule-row-current td {
+  background: rgba(21, 88, 201, 0.1);
+}
+
+.schedule-row-applying td {
+  background: rgba(212, 255, 36, 0.08);
+}
+
+html[data-theme="light"] .schedule-row-current td {
+  background: #eef4ff;
+}
+
+html[data-theme="light"] .schedule-row-applying td {
+  background: #f5fce0;
+}
+
+.schedule-applying-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #d4ff24;
+  color: #030407;
+  border: 1px solid rgba(3, 4, 7, 0.2);
+}
+
+.schedule-applying-pill.is-target {
+  background: rgba(21, 88, 201, 0.2);
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.36);
+}
+
+html[data-theme="light"] .schedule-applying-pill.is-target {
+  background: #dbe8ff;
+  color: #1558c9;
+  border-color: rgba(21, 88, 201, 0.3);
+}

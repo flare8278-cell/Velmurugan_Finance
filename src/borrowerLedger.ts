@@ -107,6 +107,36 @@ export type LoanInterestLedger = {
   currentMonthStatus: CurrentMonthInterestStatus;
 };
 
+export type PaymentScheduleBreakdownRow = {
+  key: string;
+  numberLabel: string;
+  dueOn: string;
+  principalPaise: number;
+  interestPaise: number;
+  totalDuePaise: number;
+  paidPaise: number;
+  remainingPaise: number;
+  cumulativeRemainingPaise: number;
+  status: string;
+  statusLabel: string;
+  isPaid: boolean;
+  isCurrentTarget: boolean;
+  isUpcomingForecast?: boolean;
+  draftAppliedPaise: number;
+};
+
+export type PaymentLoanDueScheduleSummary = {
+  kind: 'installment' | 'monthly';
+  scheduledCount: number;
+  paidCount: number;
+  remainingCount: number;
+  currentTargetLabel: string;
+  currentTargetDueOn: string | null;
+  currentTargetRemainingPaise: number;
+  advanceDraftPaise: number;
+  rows: PaymentScheduleBreakdownRow[];
+};
+
 export type HomeMonthlyStatusKind =
   | 'overdue'
   | 'due_today'
@@ -1433,4 +1463,158 @@ export function summarizeDailyCollections(
         return createdCmp !== 0 ? createdCmp : b.id.localeCompare(a.id);
       })
     }));
+}
+
+/**
+ * Summarizes all scheduled dues, paid counts, remaining counts, current due target,
+ * and live draft application across either an installment schedule or monthly simple
+ * interest ledger for inspection inside the Get money modal.
+ */
+export function summarizePaymentLoanDueSchedule(
+  loan: Loan,
+  charges: InterestCharge[],
+  installments: LoanInstallment[],
+  payments: Payment[],
+  draftAmountRupees: number | string,
+  interestDraftPaise: number,
+  businessDate: string
+): PaymentLoanDueScheduleSummary {
+  if (isInstallmentLoan(loan)) {
+    const instLedger = allocateLoanInstallments(loan, installments, businessDate);
+    const preview = previewInstallmentPaymentAllocation(
+      instLedger.rows.map(r => r.installment),
+      draftAmountRupees
+    );
+    const allocMap = new Map<number, number>(
+      preview.allocations.map(a => [a.installmentNumber, a.totalPaise])
+    );
+    const targetNumber = instLedger.nextInstallment?.installment.installment_number ?? null;
+    let cumulativeRemainingPaise = 0;
+
+    const rows: PaymentScheduleBreakdownRow[] = instLedger.rows.map(r => {
+      if (!r.isPaid) {
+        cumulativeRemainingPaise += r.unpaidTotalPaise;
+      }
+      return {
+        key: r.installment.id,
+        numberLabel: `#${r.installment.installment_number}`,
+        dueOn: r.installment.due_on,
+        principalPaise: r.principalDuePaise,
+        interestPaise: r.interestDuePaise,
+        totalDuePaise: r.totalDuePaise,
+        paidPaise: r.totalPaidPaise,
+        remainingPaise: r.unpaidTotalPaise,
+        cumulativeRemainingPaise: r.isPaid ? 0 : cumulativeRemainingPaise,
+        status: r.status,
+        statusLabel: r.statusLabel,
+        isPaid: r.isPaid,
+        isCurrentTarget:
+          targetNumber !== null && r.installment.installment_number === targetNumber,
+        draftAppliedPaise: allocMap.get(r.installment.installment_number) || 0
+      };
+    });
+
+    return {
+      kind: 'installment',
+      scheduledCount: instLedger.rows.length,
+      paidCount: instLedger.paidCount,
+      remainingCount: instLedger.remainingCount,
+      currentTargetLabel: targetNumber !== null ? `#${targetNumber}` : '',
+      currentTargetDueOn: instLedger.nextInstallment?.installment.due_on || null,
+      currentTargetRemainingPaise: instLedger.nextInstallment?.unpaidTotalPaise || 0,
+      advanceDraftPaise: 0,
+      rows
+    };
+  }
+
+  const interestLedger = allocateLoanInterestCharges(loan, charges, payments, businessDate);
+  let remainingInterestDraft = Math.max(0, Math.round(interestDraftPaise || 0));
+  let cumulativeRemainingPaise = 0;
+  let paidCount = 0;
+  const firstUnpaidTarget = interestLedger.rowsChronological.find(r => !r.isPaid) || null;
+
+  const rows: PaymentScheduleBreakdownRow[] = interestLedger.rowsChronological.map((r, idx) => {
+    if (r.isPaid) {
+      paidCount++;
+    }
+    if (!r.isPaid) {
+      cumulativeRemainingPaise += r.unpaidPaise;
+    }
+    const applied = r.unpaidPaise > 0 ? Math.min(remainingInterestDraft, r.unpaidPaise) : 0;
+    remainingInterestDraft -= applied;
+
+    return {
+      key: r.charge.id,
+      numberLabel: `#${idx + 1}`,
+      dueOn: r.charge.due_on,
+      principalPaise: Math.max(0, toPaise(r.charge.principal_basis)),
+      interestPaise: r.amountPaise,
+      totalDuePaise: r.amountPaise,
+      paidPaise: r.paidPaise,
+      remainingPaise: r.unpaidPaise,
+      cumulativeRemainingPaise: r.isPaid ? 0 : cumulativeRemainingPaise,
+      status: r.status,
+      statusLabel: r.statusLabel,
+      isPaid: r.isPaid,
+      isCurrentTarget: firstUnpaidTarget?.charge.id === r.charge.id,
+      draftAppliedPaise: applied
+    };
+  });
+
+  const remainingPrincipalPaise = Math.max(0, toPaise(loan.balance.principal));
+  const upcomingEstPaise =
+    remainingPrincipalPaise > 0 ? estimateMonthlyInterestPaise(loan) : 0;
+  const upcomingNextDueOn =
+    remainingPrincipalPaise > 0 && loan.next_due_on ? loan.next_due_on : null;
+
+  if (
+    upcomingNextDueOn &&
+    upcomingEstPaise > 0 &&
+    !rows.some(r => r.dueOn === upcomingNextDueOn)
+  ) {
+    const advanceCreditedPaise = Math.max(0, toPaise(loan.balance.advance_interest || 0));
+    const netUpcomingPaise = Math.max(0, upcomingEstPaise - advanceCreditedPaise);
+    const appliedToNext = Math.min(remainingInterestDraft, netUpcomingPaise);
+    remainingInterestDraft -= appliedToNext;
+    rows.push({
+      key: `upcoming-${loan.id}-${upcomingNextDueOn}`,
+      numberLabel: 'Next',
+      dueOn: upcomingNextDueOn,
+      principalPaise: remainingPrincipalPaise,
+      interestPaise: upcomingEstPaise,
+      totalDuePaise: upcomingEstPaise,
+      paidPaise: Math.min(upcomingEstPaise, advanceCreditedPaise),
+      remainingPaise: netUpcomingPaise,
+      cumulativeRemainingPaise: cumulativeRemainingPaise + netUpcomingPaise,
+      status: 'unpaid',
+      statusLabel: 'Upcoming (est.)',
+      isPaid: false,
+      isCurrentTarget: !firstUnpaidTarget,
+      isUpcomingForecast: true,
+      draftAppliedPaise: appliedToNext
+    });
+  }
+
+  return {
+    kind: 'monthly',
+    scheduledCount: interestLedger.rowsChronological.length,
+    paidCount,
+    remainingCount: interestLedger.rowsChronological.length - paidCount,
+    currentTargetLabel: firstUnpaidTarget
+      ? `#${interestLedger.rowsChronological.indexOf(firstUnpaidTarget) + 1}`
+      : upcomingNextDueOn
+      ? 'Next'
+      : '',
+    currentTargetDueOn: firstUnpaidTarget
+      ? firstUnpaidTarget.charge.due_on
+      : upcomingNextDueOn,
+    currentTargetRemainingPaise: firstUnpaidTarget
+      ? firstUnpaidTarget.unpaidPaise
+      : Math.max(
+          0,
+          upcomingEstPaise - Math.max(0, toPaise(loan.balance.advance_interest || 0))
+        ),
+    advanceDraftPaise: remainingInterestDraft,
+    rows
+  };
 }

@@ -10,6 +10,7 @@ import {
   previewMonthlySplitPayment,
   resolveInitialPaymentSelection
 } from '../../src/paymentSelection.ts';
+import {summarizePaymentLoanDueSchedule} from '../../src/borrowerLedger.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '../..');
@@ -305,4 +306,139 @@ test('Get money modal exposes payment date picker for past payments and SQL supp
   assert.match(sql, /Payment date cannot be in the future/);
   assert.match(sql, /Payment date cannot be before the loan disbursement date/);
   assert.match(sql, /recalculate_monthly_charges_after/);
+});
+
+test('summarizePaymentLoanDueSchedule shows scheduled/paid/remaining counts and exact due target for both installment and monthly loans', () => {
+  const instLoan = {
+    id: 'inst-loan-1',
+    client_id: 'client-1',
+    original_principal: 30000,
+    monthly_rate: 5,
+    disbursed_on: '2026-11-19',
+    first_due_on: '2026-12-19',
+    next_due_on: '2026-12-19',
+    terms_code: 'installment_flat_v2',
+    installment_months: 3,
+    installment_frequency: 'monthly',
+    created_at: '2026-11-19T00:00:00Z',
+    balance: {principal: 20000, interest: 0, total: 20000, max_payment: 23000}
+  };
+  const installments = [
+    {
+      id: 'i1',
+      loan_id: 'inst-loan-1',
+      installment_number: 1,
+      due_on: '2026-12-19',
+      principal_due: 10000,
+      interest_due: 1500,
+      total_due: 11500,
+      remaining_principal: 20000,
+      principal_paid: 10000,
+      interest_paid: 1500,
+      paid_on: '2026-12-19'
+    },
+    {
+      id: 'i2',
+      loan_id: 'inst-loan-1',
+      installment_number: 2,
+      due_on: '2027-01-19',
+      principal_due: 10000,
+      interest_due: 1500,
+      total_due: 11500,
+      remaining_principal: 10000,
+      principal_paid: 0,
+      interest_paid: 0,
+      paid_on: null
+    },
+    {
+      id: 'i3',
+      loan_id: 'inst-loan-1',
+      installment_number: 3,
+      due_on: '2027-02-19',
+      principal_due: 10000,
+      interest_due: 1500,
+      total_due: 11500,
+      remaining_principal: 0,
+      principal_paid: 0,
+      interest_paid: 0,
+      paid_on: null
+    }
+  ];
+
+  const instSummary = summarizePaymentLoanDueSchedule(
+    instLoan,
+    [],
+    installments,
+    [],
+    '11500',
+    0,
+    '2026-12-20'
+  );
+  assert.equal(instSummary.kind, 'installment');
+  assert.equal(instSummary.scheduledCount, 3);
+  assert.equal(instSummary.paidCount, 1);
+  assert.equal(instSummary.remainingCount, 2);
+  assert.equal(instSummary.currentTargetLabel, '#2');
+  assert.equal(instSummary.currentTargetDueOn, '2027-01-19');
+  assert.equal(instSummary.rows[1].isCurrentTarget, true);
+  assert.equal(instSummary.rows[1].draftAppliedPaise, 1150000);
+
+  const monthlyLoan = {
+    id: 'mon-loan-1',
+    client_id: 'client-1',
+    original_principal: 200000,
+    monthly_rate: 3,
+    disbursed_on: '2025-09-20',
+    first_due_on: '2025-10-31',
+    next_due_on: '2026-12-31',
+    terms_code: 'monthly_remaining_v1',
+    created_at: '2025-09-20T00:00:00Z',
+    balance: {principal: 200000, interest: 12000, total: 212000}
+  };
+  const charges = [
+    {id: 'c1', loan_id: 'mon-loan-1', due_on: '2025-10-31', principal_basis: 200000, rate: 3, amount: 6000},
+    {id: 'c2', loan_id: 'mon-loan-1', due_on: '2025-11-30', principal_basis: 200000, rate: 3, amount: 6000},
+    {id: 'c3', loan_id: 'mon-loan-1', due_on: '2026-11-30', principal_basis: 200000, rate: 3, amount: 6000}
+  ];
+  const monPayments = [
+    {
+      id: 'p1',
+      loan_id: 'mon-loan-1',
+      amount: 6000,
+      interest_paid: 6000,
+      principal_paid: 0,
+      paid_on: '2025-11-05',
+      method: 'upi',
+      reference: '',
+      created_at: '2025-11-05T10:00:00Z'
+    }
+  ];
+
+  const monthlySummary = summarizePaymentLoanDueSchedule(
+    monthlyLoan,
+    charges,
+    [],
+    monPayments,
+    '',
+    600000,
+    '2026-12-07'
+  );
+  assert.equal(monthlySummary.kind, 'monthly');
+  assert.equal(monthlySummary.scheduledCount, 3);
+  assert.equal(monthlySummary.paidCount, 1);
+  assert.equal(monthlySummary.remainingCount, 2);
+  assert.equal(monthlySummary.currentTargetLabel, '#2');
+  assert.equal(monthlySummary.currentTargetDueOn, '2025-11-30');
+  assert.equal(monthlySummary.rows[0].isPaid, true);
+  assert.equal(monthlySummary.rows[1].isCurrentTarget, true);
+  assert.equal(monthlySummary.rows[1].draftAppliedPaise, 600000);
+  // Plus upcoming forecast row for 2026-12-31
+  assert.equal(monthlySummary.rows[3].isUpcomingForecast, true);
+  assert.equal(monthlySummary.rows[3].dueOn, '2026-12-31');
+
+  const appCode = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
+  assert.match(appCode, /View due schedule/);
+  assert.match(appCode, /Hide due schedule/);
+  assert.match(appCode, /Currently paying toward:/);
+  assert.match(appCode, /summarizePaymentLoanDueSchedule\(/);
 });
