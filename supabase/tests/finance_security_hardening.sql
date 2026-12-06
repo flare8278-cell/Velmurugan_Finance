@@ -28,7 +28,7 @@ do $$ begin
   if exists (
     select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
-      and p.proname in ('finance_update_client', 'finance_update_loan_rate', 'finance_delete_client_history')
+      and p.proname in ('finance_update_client', 'finance_update_loan_rate', 'finance_update_loan_record', 'finance_delete_client_history')
       and p.prosecdef
   ) then
     raise exception 'TEST FAIL: public wrapper remains SECURITY DEFINER';

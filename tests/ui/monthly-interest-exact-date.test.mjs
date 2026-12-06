@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  addDaysYmd,
+  addMonthsExactDayYmd,
   followingMonthEndYmd,
+  getInstallmentScheduledDueOnYmd,
   getMonthlyInterestScheduledDueOnYmd,
   summarizeBorrowerHome
 } from '../../src/borrowerLedger.ts';
@@ -79,4 +82,59 @@ test('summarizeBorrowerHome preserves exact next_due_on when showing pre-posting
   assert.equal(summary.statusKind, 'cleared_upcoming');
   assert.equal(summary.earliestNextDueOn, '2027-01-04');
   assert.equal(summary.upcomingInterestEstimate, 1500);
+});
+
+test('exhaustive calendar audit: every day of 2026 and leap year 2028 assigns exact dates for monthly interest, monthly installments, and 15-day installments', () => {
+  const daysInMonth = (year, month1) => new Date(Date.UTC(year, month1, 0)).getUTCDate();
+
+  for (const startYear of [2026, 2028]) {
+    for (let startMonth = 1; startMonth <= 12; startMonth++) {
+      const maxDay = daysInMonth(startYear, startMonth);
+      for (let startDay = 1; startDay <= maxDay; startDay++) {
+        const startYmd = `${startYear}-${String(startMonth).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`;
+        const startDateUtc = Date.UTC(startYear, startMonth - 1, startDay);
+
+        // 1) Monthly interest & Monthly installments: 1..15 months match (year, month + k, min(day, lastDayOfMonth))
+        for (let k = 1; k <= 15; k++) {
+          const totalMonths0 = startYear * 12 + (startMonth - 1) + k;
+          const expectedYear = Math.floor(totalMonths0 / 12);
+          const expectedMonth1 = (totalMonths0 % 12) + 1;
+          const expectedDay = Math.min(startDay, daysInMonth(expectedYear, expectedMonth1));
+          const expectedMonthlyYmd = `${expectedYear}-${String(expectedMonth1).padStart(2, '0')}-${String(expectedDay).padStart(2, '0')}`;
+
+          assert.equal(
+            getMonthlyInterestScheduledDueOnYmd(startYmd, k),
+            expectedMonthlyYmd,
+            `monthly interest (${startYmd}, +${k}m)`
+          );
+          assert.equal(
+            getInstallmentScheduledDueOnYmd(startYmd, k, 'monthly'),
+            expectedMonthlyYmd,
+            `monthly installment (${startYmd}, +${k}m)`
+          );
+          assert.equal(
+            addMonthsExactDayYmd(startYmd, k),
+            expectedMonthlyYmd,
+            `addMonthsExactDayYmd (${startYmd}, +${k}m)`
+          );
+        }
+
+        // 2) Every 15 days (semimonthly installments): 1..12 periods match exact UTC + 15*k days
+        for (let k = 1; k <= 12; k++) {
+          const expectedSemiDate = new Date(startDateUtc + k * 15 * 86400000);
+          const expectedSemiYmd = expectedSemiDate.toISOString().slice(0, 10);
+          assert.equal(
+            getInstallmentScheduledDueOnYmd(startYmd, k, 'semimonthly'),
+            expectedSemiYmd,
+            `15-day installment (${startYmd}, +${k * 15}d)`
+          );
+          assert.equal(
+            addDaysYmd(startYmd, k * 15),
+            expectedSemiYmd,
+            `addDaysYmd (${startYmd}, +${k * 15}d)`
+          );
+        }
+      }
+    }
+  }
 });

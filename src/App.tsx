@@ -236,6 +236,9 @@ export default function App() {
   const [loanRateDraft, setLoanRateDraft] = useState('');
   const [loanMonthsDraft, setLoanMonthsDraft] = useState('12');
   const [loanDateDraft, setLoanDateDraft] = useState(() => businessDate());
+  const [editLoanAmount, setEditLoanAmount] = useState('');
+  const [editLoanRate, setEditLoanRate] = useState('');
+  const [editLoanDate, setEditLoanDate] = useState('');
   const [selectedLoanId, setSelectedLoanId] = useState<string | null>(
     () => initialHistoryView.selectedLoanId
   );
@@ -957,6 +960,18 @@ export default function App() {
     setModal('client_detail');
   }
 
+  function openEditLoan(l: Loan) {
+    setFormError('');
+    setDetailNotice('');
+    setActiveClient(null);
+    setChosenClient(l.client_id);
+    setChosenLoan(l.id);
+    setEditLoanAmount(String(l.original_principal));
+    setEditLoanRate(String(l.monthly_rate));
+    setEditLoanDate(l.disbursed_on);
+    setModal('edit_loan');
+  }
+
   function close() {
     setModal(null);
     setActiveClient(null);
@@ -1000,12 +1015,59 @@ export default function App() {
           });
         }
       } else if (modal === 'edit_loan') {
-        const newRate = Number(f.get('rate'));
-        await rpc('finance_update_loan_rate', {
+        const targetLoan = loan(chosenLoan);
+        if (!targetLoan) {
+          throw Error('Select a loan first.');
+        }
+        const effectiveBizDate = data.business_date || businessDate();
+        const isInst = isInstallmentLoan(targetLoan);
+        const isFlatV2 = isMonthlyRateFlatInstallmentLoan(targetLoan);
+        const loanPaymentsList = getLoanPayments(targetLoan.id, data.payments);
+        const capitalRateLocked = isInst && (!isFlatV2 || loanPaymentsList.length > 0);
+        const capitalPaidPaise = Math.max(
+          0,
+          toPaise(targetLoan.original_principal) - toPaise(targetLoan.balance.principal)
+        );
+        const earliestPayDate =
+          loanPaymentsList.length > 0
+            ? loanPaymentsList.reduce(
+                (min, p) => (p.paid_on < min ? p.paid_on : min),
+                loanPaymentsList[0].paid_on
+              )
+            : '';
+        const newAmount = capitalRateLocked
+          ? Number(targetLoan.original_principal)
+          : Number(editLoanAmount !== '' ? editLoanAmount : targetLoan.original_principal);
+        const newRate = capitalRateLocked
+          ? Number(targetLoan.monthly_rate)
+          : Number(editLoanRate !== '' ? editLoanRate : targetLoan.monthly_rate);
+        const newDate = String(editLoanDate || targetLoan.disbursed_on).trim();
+        if (!Number.isFinite(newAmount) || newAmount <= 0 || newAmount > 100000000) {
+          throw Error('Enter a valid capital amount.');
+        }
+        if (toPaise(newAmount) < capitalPaidPaise) {
+          throw Error(
+            `Capital cannot be less than already repaid principal (${money(fromPaise(capitalPaidPaise))}).`
+          );
+        }
+        if (!Number.isFinite(newRate) || newRate < 0 || newRate > 100) {
+          throw Error('Enter a valid monthly interest rate between 0% and 100%.');
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate) || newDate > effectiveBizDate) {
+          throw Error('Select a valid loan date on or before today.');
+        }
+        if (earliestPayDate && newDate > earliestPayDate) {
+          throw Error(
+            `Loan date cannot be after an existing payment date (${date(earliestPayDate)}).`
+          );
+        }
+        await rpc('finance_update_loan_record', {
           p_loan: chosenLoan,
-          p_rate: newRate
+          p_amount: newAmount,
+          p_rate: newRate,
+          p_date: newDate
         });
-        notify(`Loan interest rate updated to ${newRate}%.`);
+        notify('Loan record updated in Supabase.');
       } else if (modal === 'delete_client') {
         await rpc('finance_delete_client_history', {
           p_client: chosenClient
@@ -1995,12 +2057,7 @@ export default function App() {
                     onSelectClient={setChosenClient}
                     onGiveMoney={cid => open('loan', cid || '')}
                     onPayment={l => open('payment', l.client_id, l.id)}
-                    onEditRate={l => {
-                      setFormError('');
-                      setChosenClient(l.client_id);
-                      setChosenLoan(l.id);
-                      setModal('edit_loan');
-                    }}
+                    onEditRate={l => openEditLoan(l)}
                     onDeleteLoan={l => {
                       setFormError('');
                       setDetailNotice('');
@@ -2747,7 +2804,7 @@ export default function App() {
               client: 'Add client',
               edit_client: 'Edit client details',
               loan: 'Give money',
-              edit_loan: 'Update loan interest rate',
+              edit_loan: 'Update loan record',
               payment: 'Get money',
               credentials: 'Client login & secret wallet',
               question: 'Ask a question',
@@ -2971,19 +3028,13 @@ export default function App() {
                                   Repay ↙
                                 </button>
                               )}
-                              {owner && !isInstallmentLoan(l) && !isLoanClosed(l) && (
+                              {owner && !isLoanClosed(l) && (
                                 <button
                                   type="button"
                                   className="text-button"
-                                  onClick={() => {
-                                    setFormError('');
-                                    setDetailNotice('');
-                                    setChosenClient(activeClient.id);
-                                    setChosenLoan(l.id);
-                                    setModal('edit_loan');
-                                  }}
+                                  onClick={() => openEditLoan(l)}
                                 >
-                                  Change rate
+                                  Change record
                                 </button>
                               )}
                               {owner && (
@@ -3268,34 +3319,172 @@ export default function App() {
                   {(() => {
                     const l = data.loans.find(item => item.id === chosenLoan);
                     const c = l ? data.clients.find(item => item.id === l.client_id) : null;
+                    const isInst = l ? isInstallmentLoan(l) : false;
+                    const isFlatV2 = l ? isMonthlyRateFlatInstallmentLoan(l) : false;
+                    const isSemi = l ? isSemimonthlyInstallmentLoan(l) : false;
+                    const loanPayments = l ? getLoanPayments(l.id, data.payments) : [];
+                    const hasPayments = loanPayments.length > 0;
+                    const capitalPaidPaise = l
+                      ? Math.max(0, toPaise(l.original_principal) - toPaise(l.balance.principal))
+                      : 0;
+                    const earliestPaymentDate =
+                      loanPayments.length > 0
+                        ? loanPayments.reduce(
+                            (min, p) => (p.paid_on < min ? p.paid_on : min),
+                            loanPayments[0].paid_on
+                          )
+                        : '';
+                    const capitalRateLocked = isInst && (!isFlatV2 || hasPayments);
+                    const effectiveDate = editLoanDate || l?.disbursed_on || '';
+                    const draftAmountPaise = Math.max(
+                      0,
+                      toPaise(editLoanAmount !== '' ? editLoanAmount : l?.original_principal || 0)
+                    );
+                    const draftRemainingPaise = Math.max(0, draftAmountPaise - capitalPaidPaise);
+                    const draftRate = Number(
+                      editLoanRate !== '' ? editLoanRate : l?.monthly_rate ?? 0
+                    );
+                    const estMonthlyInterestPaise = estimateMonthlyInterestPaise({
+                      balance: {
+                        principal: fromPaise(draftRemainingPaise),
+                        interest: 0,
+                        total: fromPaise(draftRemainingPaise)
+                      },
+                      monthly_rate: draftRate
+                    });
+                    const totalInstPreviewCount = isInst
+                      ? l?.installment_months
+                        ? getExpectedInstallmentCount(l)
+                        : 4
+                      : 4;
+                    const previewDates = Array.from(
+                      {length: Math.min(4, Math.max(1, totalInstPreviewCount))},
+                      (_, idx) =>
+                        isInst
+                          ? getInstallmentScheduledDueOnYmd(
+                              effectiveDate,
+                              idx + 1,
+                              isSemi ? 'semimonthly' : 'monthly'
+                            )
+                          : getMonthlyInterestScheduledDueOnYmd(effectiveDate, idx + 1)
+                    ).filter(Boolean);
+
                     return (
-                      <>
+                      <div key={l?.id || 'edit-loan'}>
                         <p className="muted" style={{marginBottom: 16}}>
-                          Update monthly interest rate for loan <strong>#{l?.id.slice(0, 8).toUpperCase()}</strong> ({c?.name}).
+                          Update capital, interest rate, or loan date for loan{' '}
+                          <strong>#{l?.id.slice(0, 8).toUpperCase()}</strong> ({c?.name}).
                         </p>
                         <div className="fields">
                           <Field
-                            label="Originally borrowed"
-                            name="orig_amount"
-                            value={money(l?.original_principal || 0)}
-                            disabled
+                            label="Capital / Originally borrowed (₹)"
+                            name="amount"
+                            type="number"
+                            value={editLoanAmount}
+                            onChange={e => setEditLoanAmount(e.target.value)}
+                            required
+                            min={capitalPaidPaise > 0 ? String(fromPaise(capitalPaidPaise)) : '0.01'}
+                            max="100000000"
+                            step="0.01"
+                            disabled={capitalRateLocked}
                           />
                           <Field
-                            label="New monthly interest rate (%)"
+                            label={
+                              l && isLegacyFlatTotalLoan(l)
+                                ? 'Total interest rate (%)'
+                                : 'Monthly interest rate (%)'
+                            }
                             name="rate"
                             type="number"
-                            defaultValue={l ? String(l.monthly_rate) : '2.0'}
+                            value={editLoanRate}
+                            onChange={e => setEditLoanRate(e.target.value)}
                             required
                             min="0"
                             max="100"
                             step="0.0001"
-                            autoFocus
+                            disabled={capitalRateLocked}
+                            autoFocus={!capitalRateLocked}
                           />
                         </div>
+                        <div className="fields">
+                          <Field
+                            label="Date given (Borrowed on)"
+                            name="date"
+                            type="date"
+                            value={editLoanDate}
+                            onChange={e => setEditLoanDate(e.target.value)}
+                            max={earliestPaymentDate || (data.business_date || businessDate())}
+                            required
+                            autoFocus={capitalRateLocked}
+                          />
+                        </div>
+
+                        {(capitalPaidPaise > 0 || earliestPaymentDate) && (
+                          <p className="fine" style={{marginTop: 4, marginBottom: 10}}>
+                            Capital repaid so far: <strong>{money(fromPaise(capitalPaidPaise))}</strong>
+                            {earliestPaymentDate
+                              ? ` · Earliest payment: ${date(earliestPaymentDate)} (loan date must stay on or before this date)`
+                              : ''}
+                            .
+                          </p>
+                        )}
+                        {capitalRateLocked && (
+                          <p className="fine" style={{marginTop: 4, marginBottom: 10}}>
+                            Installment capital and rate are locked once payments are recorded or on legacy schedules. You can still change the loan date above.
+                          </p>
+                        )}
+
+                        <div className="repayment-calculator" aria-live="polite">
+                          <div className="repayment-calc-head">
+                            <span>Updated Loan Schedule Preview</span>
+                            <span className="pill">
+                              {isInst
+                                ? isSemi
+                                  ? 'Every 15 days (+15d)'
+                                  : 'Monthly (same date)'
+                                : `${money(fromPaise(estMonthlyInterestPaise))}/mo est.`}
+                            </span>
+                          </div>
+                          <div className="repayment-breakdown">
+                            <div className="repayment-row">
+                              <span>Date given</span>
+                              <strong>{effectiveDate ? date(effectiveDate) : '—'}</strong>
+                            </div>
+                            <div className="repayment-row">
+                              <span>First due date</span>
+                              <strong>{previewDates[0] ? date(previewDates[0]) : '—'}</strong>
+                            </div>
+                            <div className="repayment-row">
+                              <span>Upcoming due dates</span>
+                              <strong>
+                                {previewDates.length > 0
+                                  ? `${previewDates.map(d => date(d)).join(' → ')} → …`
+                                  : '—'}
+                              </strong>
+                            </div>
+                            <div className="repayment-row">
+                              <span>Updated capital</span>
+                              <strong>{money(fromPaise(draftAmountPaise))}</strong>
+                            </div>
+                            {!isInst && (
+                              <div className="repayment-row highlight">
+                                <span>
+                                  Monthly interest ({Number.isFinite(draftRate) ? draftRate : 0}%/mo on {money(fromPaise(draftRemainingPaise))} remaining)
+                                </span>
+                                <strong style={{color: 'var(--gold-text)'}}>
+                                  {money(fromPaise(estMonthlyInterestPaise))}
+                                </strong>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
                         <p className="fine">
-                          The updated monthly interest rate applies to all future interest assessments and balance calculations.
+                          {isInst
+                            ? 'Changing the loan date shifts all installment due dates directly from the new Date given.'
+                            : 'Changing the loan date rebuilds due dates directly from Date given (monthly on the same date); changing capital updates principal balances and posted bases; changing interest rate applies to future assessments.'}
                         </p>
-                      </>
+                      </div>
                     );
                   })()}
                 </>
@@ -5515,13 +5704,13 @@ function LoanCards({
                     <GetMoneyIcon size={15} /> Record repayment
                   </button>
                 )}
-                {onEditRate && !installmentMode && !settled && (
+                {onEditRate && !settled && (
                   <button
                     type="button"
                     className="button secondary"
                     onClick={() => onEditRate(l)}
                   >
-                    <RefreshIcon size={14} /> Change rate
+                    <RefreshIcon size={14} /> Change record
                   </button>
                 )}
                 {settled && onDeleteLoan && (
