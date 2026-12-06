@@ -74,6 +74,7 @@ import {
   getInstallmentScheduledDueOnYmd,
   getInstallmentTotalRatePercent,
   getLoanPayments,
+  getMonthlyInterestScheduledDueOnYmd,
   isFlatInstallmentLoan,
   isInstallmentLoan,
   isLegacyFlatTotalLoan,
@@ -3654,6 +3655,69 @@ export default function App() {
                     )}
                   </div>
 
+                  {loanTermsMode === 'monthly_remaining_v1' &&
+                    (() => {
+                      const pPaise = Math.max(0, toPaise(loanAmountDraft));
+                      const rPct = Number(loanRateDraft || 0);
+                      const estInterestPaise = estimateMonthlyInterestPaise({
+                        balance: {
+                          principal: fromPaise(pPaise),
+                          interest: 0,
+                          total: fromPaise(pPaise)
+                        },
+                        monthly_rate: rPct
+                      });
+                      const upcomingDates = [1, 2, 3, 4]
+                        .map(n => getMonthlyInterestScheduledDueOnYmd(loanDateDraft, n))
+                        .filter(Boolean);
+                      const anchorDay = Number((loanDateDraft || '').slice(8, 10) || 0);
+                      return (
+                        <div className="repayment-calculator" aria-live="polite">
+                          <div className="repayment-calc-head">
+                            <span>Monthly Simple Interest Schedule Preview</span>
+                            <span className="pill">
+                              {money(fromPaise(estInterestPaise))}/mo
+                            </span>
+                          </div>
+                          <div className="repayment-breakdown">
+                            <div className="repayment-row">
+                              <span>Schedule</span>
+                              <strong>
+                                Monthly on same date from Date given
+                                {anchorDay > 28 ? ' (month-end in short months)' : ''}
+                              </strong>
+                            </div>
+                            <div className="repayment-row">
+                              <span>First Due Date</span>
+                              <strong>
+                                {upcomingDates[0] ? date(upcomingDates[0]) : '—'}
+                              </strong>
+                            </div>
+                            <div className="repayment-row">
+                              <span>Upcoming Due Dates</span>
+                              <strong>
+                                {upcomingDates.length > 0
+                                  ? `${upcomingDates.map(d => date(d)).join(' → ')} → …`
+                                  : '—'}
+                              </strong>
+                            </div>
+                            <div className="repayment-row">
+                              <span>Principal</span>
+                              <strong>{money(fromPaise(pPaise))}</strong>
+                            </div>
+                            <div className="repayment-row highlight">
+                              <span>
+                                Monthly Simple Interest ({Number.isFinite(rPct) ? rPct : 0}%/mo on remaining capital)
+                              </span>
+                              <strong style={{color: 'var(--gold-text)'}}>
+                                {money(fromPaise(estInterestPaise))}
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                   {loanTermsMode === 'installment_flat_v2' &&
                     (() => {
                       const pPaise = toPaise(loanAmountDraft);
@@ -3787,7 +3851,7 @@ export default function App() {
                     <input type="checkbox" name="approve" required />
                     {loanTermsMode === 'installment_flat_v2'
                       ? `I confirm the frozen installment schedule above (${loanRateDraft || '0'}%/mo × ${loanMonthsDraft || '0'} months = ${Number((Number(loanRateDraft || 0) * Number(loanMonthsDraft || 0)).toFixed(4))}% total interest on original principal; due ${loanInstallmentFrequency === 'semimonthly' ? 'every 15 days from Date given' : 'monthly on the same date from Date given'}); payments allocate chronologically across unpaid installments, clearing interest before principal.`
-                      : 'I confirm monthly simple interest on remaining principal; first interest due at the next month’s end; payments clear interest first; no compounding or extra late penalty.'}
+                      : 'I confirm monthly simple interest on remaining principal; first interest due on the same date next month from Date given; payments clear interest first; no compounding or extra late penalty.'}
                   </label>
                   <p className="fine">
                     A top-up creates a separate loan. For existing historical balances, use
@@ -5824,7 +5888,7 @@ function BorrowerHomeView({
     statusMeta = `${monthText} · Not yet posted`;
     statusHeadline = `No posted interest due yet · Upcoming estimate ${money(summary.upcomingInterestEstimate)}`;
     statusBody =
-      `All prior charges are cleared. Your next scheduled charge is pre-posting (not yet due) with upcoming interest estimated at ${money(summary.upcomingInterestEstimate)} on ${summary.earliestNextDueOn ? date(summary.earliestNextDueOn) : 'month-end'}.`;
+      `All prior charges are cleared. Your next scheduled charge is pre-posting (not yet due) with upcoming interest estimated at ${money(summary.upcomingInterestEstimate)} on ${summary.earliestNextDueOn ? date(summary.earliestNextDueOn) : 'next due date'}.`;
   } else if (summary.statusKind === 'cleared_mixed') {
     statusBadge = 'Posted interest cleared · Paid & upcoming';
     statusMeta = `${monthText} · ${summary.paidCurrentMonthLoansCount} paid · ${summary.prePostingLoansCount} upcoming`;

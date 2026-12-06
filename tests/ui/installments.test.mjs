@@ -215,6 +215,6 @@ test('installment_flat_v2 exact-date scheduling: monthly uses same calendar date
     ['2026-12-20', '2027-01-04', '2027-01-19']
   );
 
-  // Confirm monthly simple interest (monthly_remaining_v1) month-end helper remains unchanged
+  // Confirm legacy followingMonthEndYmd calendar helper remains unchanged
   assert.equal(followingMonthEndYmd('2026-10-11'), '2026-11-30');
 });

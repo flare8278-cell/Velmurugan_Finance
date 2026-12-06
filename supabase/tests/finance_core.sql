@@ -22,7 +22,7 @@ insert into finance_private.owner_verifications values('00000000-0000-0000-0000-
 set local role authenticated;
 select public.finance_create_client('TEST001','Client One') as client_one \gset
 select public.finance_create_client('TEST002','Client Two') as client_two \gset
-select public.finance_create_loan(:'client_one',100000,5,(date_trunc('month',now() at time zone 'Asia/Kolkata')-interval '2 months'+interval '19 days')::date,true) as loan_one \gset
+select public.finance_create_loan(:'client_one',100000,5,((now() at time zone 'Asia/Kolkata')::date - 40),true) as loan_one \gset
 select public.finance_create_loan(:'client_two',200000,3,(now() at time zone 'Asia/Kolkata')::date,true) as loan_two \gset
 select set_config('test.loan',:'loan_one',false);
 select set_config('test.other_loan',:'loan_two',false);
@@ -88,6 +88,10 @@ reset role;
 do $$ begin
  if finance_private.following_month_end('2028-01-31')<>'2028-02-29'::date then raise exception 'TEST FAIL: leap month'; end if;
  if finance_private.following_month_end('2026-12-31')<>'2027-01-31'::date then raise exception 'TEST FAIL: year rollover'; end if;
+ if finance_private.next_monthly_due_on('2026-12-04'::date, '2027-01-04'::date, '2027-01-04'::date)<>'2027-02-04'::date then raise exception 'TEST FAIL: exact monthly due step 1'; end if;
+ if finance_private.next_monthly_due_on('2026-12-04'::date, '2027-01-04'::date, '2027-02-04'::date)<>'2027-03-04'::date then raise exception 'TEST FAIL: exact monthly due step 2'; end if;
+ if finance_private.next_monthly_due_on('2026-01-31'::date, '2026-02-28'::date, '2026-02-28'::date)<>'2026-03-31'::date then raise exception 'TEST FAIL: exact monthly due restores anchor day 31'; end if;
+ if finance_private.next_monthly_due_on('2026-10-15'::date, '2026-11-30'::date, '2026-11-30'::date)<>'2026-12-31'::date then raise exception 'TEST FAIL: legacy month-end schedule preserved'; end if;
 end $$;
 rollback;
 \echo 'PASS: core financial calculations, idempotency, grants, RLS isolation and disabled-session tests'

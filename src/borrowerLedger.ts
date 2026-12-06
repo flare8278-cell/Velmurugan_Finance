@@ -306,6 +306,18 @@ export function getInstallmentScheduledDueOnYmd(
     : addMonthsExactDayYmd(disbursedOn, installmentNumber1Based);
 }
 
+/**
+ * Returns the 1-based due date for monthly simple interest (`monthly_remaining_v1`)
+ * anchored to the exact disbursement calendar date (with month-end clamping for days 29..31).
+ */
+export function getMonthlyInterestScheduledDueOnYmd(
+  disbursedOn: string,
+  periodNumber1Based: number
+): string {
+  if (!Number.isInteger(periodNumber1Based) || periodNumber1Based < 1) return '';
+  return addMonthsExactDayYmd(disbursedOn, periodNumber1Based);
+}
+
 export function estimateMonthlyInterestPaise(
   loan: Pick<Loan, 'balance'> & {monthly_rate?: number}
 ): number {
