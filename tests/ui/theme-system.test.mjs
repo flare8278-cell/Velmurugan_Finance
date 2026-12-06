@@ -30,6 +30,9 @@ test('CSS, main.tsx, Auth.tsx, and App.tsx wire Dark & Light themes cleanly with
 
   const mainCode = readFileSync(resolve('src/main.tsx'), 'utf8');
   assert.match(mainCode, /applyTheme\(readStoredTheme\(\)\)/, 'main.tsx must apply stored theme synchronously on startup');
+  assert.match(mainCode, /@fontsource\/plus-jakarta-sans\/latin-700\.css/);
+  assert.match(mainCode, /@fontsource\/instrument-serif\/latin-400-italic\.css/);
+  assert.match(mainCode, /@fontsource\/jetbrains-mono\/latin-500\.css/);
 
   const authCode = readFileSync(resolve('src/Auth.tsx'), 'utf8');
   const appCode = readFileSync(resolve('src/App.tsx'), 'utf8');
@@ -46,4 +49,8 @@ test('CSS, main.tsx, Auth.tsx, and App.tsx wire Dark & Light themes cleanly with
   assert.match(cssCode, /#d4ff24/i, 'paty-theme.css must include Acid Lime (#D4FF24)');
   assert.match(cssCode, /#1558c9/i, 'paty-theme.css must include Electric Cobalt Blue (#1558C9)');
   assert.match(cssCode, /#030407/i, 'paty-theme.css must include Midnight Black (#030407)');
+  assert.match(cssCode, /Plus Jakarta Sans/);
+  assert.match(cssCode, /Instrument Serif/);
+  assert.match(cssCode, /JetBrains Mono/);
+  assert.match(cssCode, /tabular-nums/);
 });

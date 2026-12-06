@@ -29,6 +29,10 @@ html:root {
   --gold-warm: rgba(212, 255, 36, 0.08);
   --gold-text: #d4ff24;
   --danger: #f87171;
+  --font-body: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-editorial: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 .login-side, .login-card, .button.secondary,
 .dialog, table, .stat, .panel {
@@ -1127,4 +1131,209 @@ html[data-theme="light"] .bottom-nav-item.active,
 html[data-theme="light"] .bottom-nav-item[aria-current="page"] {
   color: #1558c9;
   background: rgba(21, 88, 201, 0.1);
+}
+
+/* ==========================================================================
+   Typography & UI Refinement Pass (Across Entire Application)
+   ========================================================================== */
+::selection {
+  background: #d4ff24;
+  color: #030407;
+}
+
+body {
+  font-family: var(--font-body);
+  font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
+}
+
+h1, h2, h3, h4, h5, h6,
+.page-intro h1,
+.login-story-hero h1,
+.login-card h2,
+.welcome-banner h2,
+.panel-head h2,
+.stat strong,
+.client-loan-box-top strong,
+.brand-title {
+  font-family: var(--font-heading);
+}
+
+.page-intro h1 {
+  font-size: clamp(24px, 2.2vw, 31px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.login-story-hero h1 {
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.login-story-hero em,
+.login-story .brand span b,
+.brand-title b.gold,
+.welcome-banner h2 em {
+  font-family: var(--font-editorial);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+.login-story-hero em {
+  font-size: 1.16em;
+  line-height: 1.02;
+}
+
+.welcome-banner h2 em {
+  font-size: 1.2em;
+}
+
+.brand-title b.gold,
+.login-story .brand span b {
+  font-size: 1.15em;
+}
+
+.eyebrow {
+  font-family: var(--font-heading);
+  letter-spacing: 0.14em;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.stat strong,
+.money,
+.money strong,
+.loan-facts strong,
+.repayment-row strong,
+.client-loan-mini-right,
+.date-client-summary-amount,
+.borrower-detail-metrics strong,
+.excel-kpi-card strong,
+.excel-sheet-table td.num,
+td.money,
+table td:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.loan-id,
+.account-code,
+.excel-sno,
+.wallet-cred-pill,
+.wallet-cred-pill code,
+.wallet-cred-grid input[readonly],
+code {
+  font-family: var(--font-mono);
+}
+
+.brand-mark,
+.mini-mark,
+.avatar {
+  font-family: var(--font-heading);
+}
+
+.button {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  border-radius: 12px;
+}
+
+.nav-item {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  border-radius: 11px;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.nav-item.active {
+  box-shadow: inset 3px 0 0 #d4ff24;
+}
+
+.panel,
+.loan-card,
+.stat,
+.client-loan-box,
+dialog {
+  border-radius: 16px;
+}
+
+.stat,
+.client-loan-box {
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.stat.clickable:hover,
+.client-loan-box:hover {
+  transform: translateY(-1px);
+}
+
+th {
+  font-family: var(--font-heading);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+td {
+  padding: 15px 22px;
+}
+
+.panel-head {
+  padding: 18px 24px;
+}
+
+.panel-head h2 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+}
+
+html[data-theme="dark"] input:focus,
+html[data-theme="dark"] select:focus,
+html[data-theme="dark"] textarea:focus {
+  border-color: rgba(212, 255, 36, 0.72);
+  box-shadow: 0 0 0 3px rgba(212, 255, 36, 0.14);
+}
+
+html[data-theme="light"] input:focus,
+html[data-theme="light"] select:focus,
+html[data-theme="light"] textarea:focus {
+  border-color: #1558c9;
+  box-shadow: 0 0 0 3px rgba(21, 88, 201, 0.14);
+}
+
+dialog {
+  border-radius: 20px;
+}
+
+.modal-head {
+  padding: 20px 24px;
+}
+
+.modal-head h2 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.close {
+  border-radius: 9px;
+}
+
+.wallet-cred-pill {
+  font-weight: 600;
+}
+
+.repayment-calculator {
+  border-radius: 14px;
+}
+
+.sync-line {
+  border-radius: 999px;
+  font-family: var(--font-body);
 }
