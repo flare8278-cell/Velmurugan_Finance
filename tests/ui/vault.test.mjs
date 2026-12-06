@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {
+  WALLET_AUTO_LOCK_MS,
   createVault,
   unlockVault,
   recoverVault,
   encryptWalletRecord,
-  decryptWalletRecord
+  decryptWalletRecord,
+  formatWalletRemaining,
+  getWalletRemainingMs
 } from '../../src/vault.ts';
 
 test('Wallet lifecycle: create, lock, unlock, encrypt, decrypt, and recover', async () => {
@@ -76,4 +81,31 @@ test('Wallet lifecycle: create, lock, unlock, encrypt, decrypt, and recover', as
   const newUnlockedKey = await unlockVault(newPassword, updatedMetadata);
   const decryptedWithNewPw = await decryptWalletRecord(newUnlockedKey, clientId, envelope);
   assert.deepEqual(decryptedWithNewPw, secretData);
+});
+
+test('Secret wallet shows client login ID & password and locks strictly 10 minutes after unlocking', () => {
+  assert.equal(WALLET_AUTO_LOCK_MS, 10 * 60 * 1000);
+  const unlockTs = 1_796_550_000_000;
+  assert.equal(getWalletRemainingMs(unlockTs, unlockTs), 600_000);
+  assert.equal(getWalletRemainingMs(unlockTs, unlockTs + 9 * 60 * 1000 + 45_000), 15_000);
+  assert.equal(getWalletRemainingMs(unlockTs, unlockTs + 10 * 60 * 1000), 0);
+  assert.equal(getWalletRemainingMs(unlockTs, unlockTs + 12 * 60 * 1000), 0);
+  assert.equal(getWalletRemainingMs(null, unlockTs), 0);
+
+  assert.equal(formatWalletRemaining(600_000), '10:00');
+  assert.equal(formatWalletRemaining(15_000), '00:15');
+  assert.equal(formatWalletRemaining(0), '00:00');
+
+  const vaultPanelCode = readFileSync(resolve('src/VaultPanel.tsx'), 'utf8');
+  assert.match(vaultPanelCode, /ID:\s*\{loginId\}/);
+  assert.match(vaultPanelCode, /Password:\s*<code>\{savedPassword\}<\/code>/);
+  assert.match(vaultPanelCode, /Client login ID/);
+  assert.match(vaultPanelCode, /Client ID password/);
+  assert.match(vaultPanelCode, /locks automatically 10 minutes after unlocking/);
+  assert.doesNotMatch(vaultPanelCode, /five minutes without activity/);
+
+  const appCode = readFileSync(resolve('src/App.tsx'), 'utf8');
+  assert.match(appCode, /Secret wallet locked automatically 10 minutes after unlocking/);
+  assert.match(appCode, /unlockedAt=\{vaultUnlockedAt\}/);
+  assert.doesNotMatch(appCode, /5 \* 60 \* 1000/);
 });

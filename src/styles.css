@@ -1952,13 +1952,16 @@ tr:hover td {
   border-bottom: none;
 }
 
-.wallet-record summary {
+.wallet-record summary,
+.wallet-record-summary {
   cursor: pointer;
   font-weight: 700;
   font-size: 13px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   color: #f0f6fc;
 }
 
@@ -1966,6 +1969,88 @@ tr:hover td {
   font-size: 11px;
   font-weight: 500;
   color: var(--text-muted);
+}
+
+.wallet-record-client {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wallet-record-client strong {
+  color: #f0f6fc;
+  font-size: 13px;
+}
+
+.wallet-record-creds {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wallet-cred-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  color: #e2e8f0 !important;
+  font-size: 11px !important;
+}
+
+.wallet-cred-pill.is-password {
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fde68a !important;
+}
+
+.wallet-cred-pill code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fef08a;
+  letter-spacing: 0.02em;
+}
+
+.wallet-cred-status {
+  font-size: 11px !important;
+  color: var(--text-muted);
+}
+
+.wallet-cred-status.is-warning {
+  color: #fca5a5 !important;
+}
+
+.wallet-copy-btn {
+  appearance: none;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.wallet-copy-btn:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.wallet-cred-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.wallet-cred-grid input[readonly] {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: #f8fafc;
 }
 
 .wallet-record form {

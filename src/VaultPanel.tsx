@@ -1,5 +1,14 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {createVault, unlockVault, recoverVault, decryptWalletRecord, encryptWalletRecord} from './vault';
+import {
+  WALLET_AUTO_LOCK_MS,
+  createVault,
+  unlockVault,
+  recoverVault,
+  decryptWalletRecord,
+  encryptWalletRecord,
+  formatWalletRemaining,
+  getWalletRemainingMs
+} from './vault';
 import {date, rpc, runWithAuthRetry, supabase} from './api';
 import type {Client, VaultRow, VaultItem} from './types';
 import {ErrorText} from './Auth';
@@ -9,6 +18,7 @@ export function VaultPanel({
   setRow,
   keyValue,
   setKey,
+  unlockedAt = null,
   clients,
   refreshedAt = '',
   onChanged
@@ -17,6 +27,7 @@ export function VaultPanel({
   setRow: (r: VaultRow) => void;
   keyValue: CryptoKey | null;
   setKey: (k: CryptoKey | null) => void;
+  unlockedAt?: number | null;
   clients: Client[];
   refreshedAt?: string;
   onChanged: () => void | Promise<void>;
@@ -30,6 +41,8 @@ export function VaultPanel({
   const [records, setRecords] = useState<Record<string, Record<string, string>>>({});
   const [notesDrafts, setNotesDrafts] = useState<Record<string, string>>({});
   const [failedIds, setFailedIds] = useState<string[]>([]);
+  const [copiedClientId, setCopiedClientId] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const decryptSeq = useRef(0);
   const mountedRef = useRef(true);
@@ -131,6 +144,25 @@ export function VaultPanel({
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!keyValue || !unlockedAt) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [keyValue, unlockedAt]);
+
+  async function copyCredentials(clientId: string, loginId: string, password: string) {
+    try {
+      await navigator.clipboard.writeText(`Login ID: ${loginId}\nPassword: ${password}`);
+      setCopiedClientId(clientId);
+      setTimeout(() => {
+        setCopiedClientId(cur => (cur === clientId ? '' : cur));
+      }, 2000);
+    } catch {
+      setError('Unable to copy automatically; select and copy the visible ID and password.');
+    }
+  }
 
   useEffect(() => {
     if (keyValue) {
@@ -262,7 +294,13 @@ export function VaultPanel({
       ) : (
         <>
           <div className="notice success">
-            Wallet unlocked. It locks automatically after five minutes without activity and when you leave this browser tab.
+            Wallet unlocked. It locks automatically 10 minutes after unlocking
+            {unlockedAt
+              ? ` (${formatWalletRemaining(
+                  getWalletRemainingMs(unlockedAt, nowMs, WALLET_AUTO_LOCK_MS)
+                )} remaining)`
+              : ''}{' '}
+            and when you leave this browser tab, even if you do not lock it manually.
           </div>
           {recovery && (
             <div className="notice recovery">
@@ -302,11 +340,42 @@ export function VaultPanel({
             ) : (
               clients.map(c => {
                 const isCorrupt = failedIds.includes(c.id);
+                const rec = records[c.id];
+                const loginId = (rec?.customer_id || c.customer_code || '').trim();
+                const savedPassword = rec?.password || '';
                 return (
                 <details key={c.id} className="wallet-record">
-                  <summary>
-                    {c.name}
-                    <span>{c.customer_code}</span>
+                  <summary className="wallet-record-summary">
+                    <span className="wallet-record-client">
+                      <strong>{c.name}</strong>
+                      <span className="wallet-cred-pill">ID: {loginId}</span>
+                    </span>
+                    <span className="wallet-record-creds">
+                      {loadingRecords && !recordsReady ? (
+                        <span className="wallet-cred-status">Decrypting…</span>
+                      ) : isCorrupt ? (
+                        <span className="wallet-cred-status is-warning">Could not decrypt</span>
+                      ) : savedPassword ? (
+                        <>
+                          <span className="wallet-cred-pill is-password">
+                            Password: <code>{savedPassword}</code>
+                          </span>
+                          <button
+                            type="button"
+                            className="wallet-copy-btn"
+                            onClick={e => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              void copyCredentials(c.id, loginId, savedPassword);
+                            }}
+                          >
+                            {copiedClientId === c.id ? 'Copied' : 'Copy'}
+                          </button>
+                        </>
+                      ) : (
+                        <span className="wallet-cred-status">No password saved</span>
+                      )}
+                    </span>
                   </summary>
                   <form
                     onSubmit={async e => {
@@ -342,19 +411,39 @@ export function VaultPanel({
                     {isCorrupt && (
                       <ErrorText message="This client's existing encrypted record could not be decrypted. Saving is disabled so stored credentials are preserved." />
                     )}
-                    {records[c.id]?.password && (
+                    <div className="wallet-cred-grid">
                       <label>
-                        Client login password
+                        Client login ID
                         <input
-                          type="password"
+                          type="text"
                           readOnly
-                          value={records[c.id].password}
+                          value={loginId}
                           autoComplete="off"
-                          onFocus={e => (e.currentTarget.type = 'text')}
-                          onBlur={e => (e.currentTarget.type = 'password')}
+                          onFocus={e => e.currentTarget.select()}
                         />
-                        <small>Visible while focused. Keep it private.</small>
                       </label>
+                      <label>
+                        Client ID password
+                        <input
+                          type="text"
+                          readOnly
+                          value={savedPassword || 'Not set yet'}
+                          autoComplete="off"
+                          onFocus={e => e.currentTarget.select()}
+                        />
+                      </label>
+                    </div>
+                    {savedPassword && (
+                      <div style={{display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap'}}>
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          onClick={() => void copyCredentials(c.id, loginId, savedPassword)}
+                        >
+                          {copiedClientId === c.id ? 'Copied ID & password' : 'Copy ID & password'}
+                        </button>
+                        <small>Client signs in with Login ID ({loginId}) and this password.</small>
+                      </div>
                     )}
                     <label>
                       Private notes

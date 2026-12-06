@@ -137,6 +137,24 @@ export async function encryptWalletRecord(key: CryptoKey, clientId: string, reco
   return seal(key, encoder.encode(JSON.stringify(record)), 'client:' + clientId);
 }
 
+export const WALLET_AUTO_LOCK_MS = 10 * 60 * 1000;
+
+export function getWalletRemainingMs(
+  unlockedAt: number | null | undefined,
+  nowMs = Date.now(),
+  durationMs = WALLET_AUTO_LOCK_MS
+): number {
+  if (!unlockedAt || !Number.isFinite(unlockedAt)) return 0;
+  return Math.max(0, unlockedAt + durationMs - nowMs);
+}
+
+export function formatWalletRemaining(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export async function decryptWalletRecord(
   key: CryptoKey,
   clientId: string,

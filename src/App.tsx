@@ -27,6 +27,7 @@ import {
 } from './api';
 import {VaultPanel, download} from './VaultPanel';
 import {decryptWalletRecord, encryptWalletRecord} from './vault';
+import {WALLET_AUTO_LOCK_MS, getWalletRemainingMs} from './vault';
 import {
   PageIcon,
   OverviewIcon,
@@ -224,6 +225,7 @@ export default function App() {
   const [thread, setThread] = useState('');
   const [vaultRow, setVaultRow] = useState<VaultRow | null>(null);
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
+  const [vaultUnlockedAt, setVaultUnlockedAt] = useState<number | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentInterestAmount, setPaymentInterestAmount] = useState('');
   const [paymentCapitalAmount, setPaymentCapitalAmount] = useState('');
@@ -824,36 +826,58 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    let timeout: ReturnType<typeof setTimeout>;
-    const activity = () => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        if (vaultKey) {
-          setVaultKey(null);
-          notify('Secret wallet locked after inactivity.');
-        }
-      }, 5 * 60 * 1000);
+    if (!vaultKey) {
+      setVaultUnlockedAt(null);
+      return;
+    }
+
+    const unlockedAt = Date.now();
+    setVaultUnlockedAt(unlockedAt);
+
+    const lockFromExpiry = () => {
+      setVaultKey(null);
+      setVaultUnlockedAt(null);
+      notify('Secret wallet locked automatically 10 minutes after unlocking.');
     };
-    const visible = () => {
+
+    const remainingMs = getWalletRemainingMs(unlockedAt, Date.now(), WALLET_AUTO_LOCK_MS);
+    const hardTimer = setTimeout(lockFromExpiry, remainingMs);
+
+    const checkExpiry = () => {
+      if (getWalletRemainingMs(unlockedAt, Date.now(), WALLET_AUTO_LOCK_MS) <= 0) {
+        lockFromExpiry();
+      }
+    };
+    const expiryPoll = setInterval(checkExpiry, 15 * 1000);
+    const onVisibility = () => {
       if (document.hidden) {
-        if (vaultKey) {
-          setVaultKey(null);
-          notify('Secret wallet locked for privacy.');
-        }
-      } else if (canEnterWorkspaceRef.current) {
+        setVaultKey(null);
+        setVaultUnlockedAt(null);
+        notify('Secret wallet locked for privacy.');
+      } else {
+        checkExpiry();
+      }
+    };
+
+    window.addEventListener('focus', checkExpiry);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearTimeout(hardTimer);
+      clearInterval(expiryPoll);
+      window.removeEventListener('focus', checkExpiry);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [vaultKey]);
+
+  useEffect(() => {
+    const onVisibleSync = () => {
+      if (!document.hidden && canEnterWorkspaceRef.current) {
         void reload({force: false, background: true});
       }
     };
-    for (const event of ['pointerdown', 'keydown']) window.addEventListener(event, activity);
-    document.addEventListener('visibilitychange', visible);
-    activity();
-    return () => {
-      clearTimeout(timeout);
-      for (const event of ['pointerdown', 'keydown'])
-        window.removeEventListener(event, activity);
-      document.removeEventListener('visibilitychange', visible);
-    };
-  }, [vaultKey, reload]);
+    document.addEventListener('visibilitychange', onVisibleSync);
+    return () => document.removeEventListener('visibilitychange', onVisibleSync);
+  }, [reload]);
 
   useEffect(() => {
     const onFocus = () => {
@@ -2419,6 +2443,7 @@ export default function App() {
                   setRow={setVaultRow}
                   keyValue={vaultKey}
                   setKey={setVaultKey}
+                  unlockedAt={vaultUnlockedAt}
                   clients={data.clients}
                   refreshedAt={data.refreshed_at}
                   onChanged={async () => {
@@ -3226,6 +3251,7 @@ export default function App() {
                 setRow={setVaultRow}
                 keyValue={null}
                 setKey={setVaultKey}
+                unlockedAt={null}
                 clients={[]}
                 refreshedAt={data.refreshed_at}
                 onChanged={() => reload({force: true})}
