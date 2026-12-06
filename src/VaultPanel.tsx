@@ -21,7 +21,8 @@ export function VaultPanel({
   unlockedAt = null,
   clients,
   refreshedAt = '',
-  onChanged
+  onChanged,
+  onManageCredentials
 }: {
   row: VaultRow | null;
   setRow: (r: VaultRow) => void;
@@ -31,6 +32,7 @@ export function VaultPanel({
   clients: Client[];
   refreshedAt?: string;
   onChanged: () => void | Promise<void>;
+  onManageCredentials?: (client: Client) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [loadingRecords, setLoadingRecords] = useState(false);
@@ -373,7 +375,26 @@ export function VaultPanel({
                           </button>
                         </>
                       ) : (
-                        <span className="wallet-cred-status">No password saved</span>
+                        <>
+                          <span className="wallet-cred-status">
+                            {c.auth_user_id
+                              ? 'Login active · reset to store password'
+                              : 'No login created yet'}
+                          </span>
+                          {onManageCredentials && (
+                            <button
+                              type="button"
+                              className="wallet-copy-btn wallet-action-btn"
+                              onClick={e => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onManageCredentials(c);
+                              }}
+                            >
+                              {c.auth_user_id ? 'Reset password' : 'Create login'}
+                            </button>
+                          )}
+                        </>
                       )}
                     </span>
                   </summary>
@@ -427,24 +448,46 @@ export function VaultPanel({
                         <input
                           type="text"
                           readOnly
-                          value={savedPassword || 'Not set yet'}
+                          value={
+                            savedPassword ||
+                            (c.auth_user_id
+                              ? 'Not stored in wallet yet (click Reset password to set & save)'
+                              : 'No login created yet (click Create login)')
+                          }
                           autoComplete="off"
                           onFocus={e => e.currentTarget.select()}
                         />
                       </label>
                     </div>
-                    {savedPassword && (
-                      <div style={{display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap'}}>
+                    <div style={{display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap'}}>
+                      {savedPassword ? (
+                        <>
+                          <button
+                            type="button"
+                            className="button secondary small"
+                            onClick={() => void copyCredentials(c.id, loginId, savedPassword)}
+                          >
+                            {copiedClientId === c.id ? 'Copied ID & password' : 'Copy ID & password'}
+                          </button>
+                          <small>Client signs in with Login ID ({loginId}) and this password.</small>
+                        </>
+                      ) : (
+                        <small>
+                          {c.auth_user_id
+                            ? 'This client login was created without a wallet copy (old passwords are one-way hashed). Resetting the password saves it here.'
+                            : 'This client does not have a login account yet. Create a login to set and store their password.'}
+                        </small>
+                      )}
+                      {onManageCredentials && (
                         <button
                           type="button"
                           className="button secondary small"
-                          onClick={() => void copyCredentials(c.id, loginId, savedPassword)}
+                          onClick={() => onManageCredentials(c)}
                         >
-                          {copiedClientId === c.id ? 'Copied ID & password' : 'Copy ID & password'}
+                          {c.auth_user_id ? 'Reset password' : 'Create login'}
                         </button>
-                        <small>Client signs in with Login ID ({loginId}) and this password.</small>
-                      </div>
-                    )}
+                      )}
+                    </div>
                     <label>
                       Private notes
                       <textarea

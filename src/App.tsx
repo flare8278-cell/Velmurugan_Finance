@@ -2452,6 +2452,7 @@ export default function App() {
                     await reload({force: true});
                     broadcastWorkspaceChange();
                   }}
+                  onManageCredentials={c => open('credentials', c.id)}
                 />
               )}
               {page === 'reports' && owner && (

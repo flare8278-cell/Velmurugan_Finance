@@ -352,11 +352,27 @@ html[data-theme="dark"] .badge {
   border-color: rgba(59, 130, 246, 0.32);
 }
 
-html[data-theme="dark"] .wallet-cred-pill.is-password,
-html[data-theme="dark"] .wallet-cred-pill.is-password code {
+html[data-theme="dark"] .wallet-cred-pill.is-password {
   background: rgba(212, 255, 36, 0.14);
   border-color: rgba(212, 255, 36, 0.4);
   color: #d4ff24 !important;
+}
+
+html[data-theme="dark"] .wallet-cred-pill.is-password code {
+  background: transparent;
+  border: none;
+  color: #d4ff24 !important;
+}
+
+.wallet-copy-btn.wallet-action-btn {
+  background: rgba(21, 88, 201, 0.22);
+  border-color: rgba(59, 130, 246, 0.42);
+  color: #dbeafe;
+}
+
+.wallet-copy-btn.wallet-action-btn:hover {
+  background: #1558c9;
+  color: #ffffff;
 }
 
 html[data-theme="dark"] .excel-row-grand-total td {
@@ -886,6 +902,8 @@ html[data-theme="light"] .wallet-cred-pill.is-password {
 }
 
 html[data-theme="light"] .wallet-cred-pill code {
+  background: transparent;
+  border: none;
   color: #030407;
 }
 

@@ -102,10 +102,14 @@ test('Secret wallet shows client login ID & password and locks strictly 10 minut
   assert.match(vaultPanelCode, /Client login ID/);
   assert.match(vaultPanelCode, /Client ID password/);
   assert.match(vaultPanelCode, /locks automatically 10 minutes after unlocking/);
+  assert.match(vaultPanelCode, /No login created yet/);
+  assert.match(vaultPanelCode, /Login active · reset to store password/);
+  assert.match(vaultPanelCode, /onManageCredentials\(c\)/);
   assert.doesNotMatch(vaultPanelCode, /five minutes without activity/);
 
   const appCode = readFileSync(resolve('src/App.tsx'), 'utf8');
   assert.match(appCode, /Secret wallet locked automatically 10 minutes after unlocking/);
   assert.match(appCode, /unlockedAt=\{vaultUnlockedAt\}/);
+  assert.match(appCode, /onManageCredentials=\{c => open\('credentials', c\.id\)\}/);
   assert.doesNotMatch(appCode, /5 \* 60 \* 1000/);
 });
