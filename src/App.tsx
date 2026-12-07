@@ -1715,7 +1715,6 @@ export default function App() {
                     <PageIntro
                       eyebrow="YOUR BUSINESS, AT A GLANCE"
                       title="Good to see you."
-                      subtitle="Your loans, payments and next steps in one place."
                       actions={
                         <>
                           <button
@@ -1910,7 +1909,6 @@ export default function App() {
                   <PageIntro
                     eyebrow="PEOPLE & ACCOUNTS"
                     title="Your clients."
-                    subtitle="A separate, private account for every client."
                     actions={
                       <button
                         type="button"
@@ -2124,7 +2122,6 @@ export default function App() {
                   <PageIntro
                     eyebrow="EVERY PAYMENT ACCOUNTED FOR"
                     title="Your collections."
-                    subtitle="Interest and principal are recorded separately on every receipt."
                     actions={
                       <button
                         type="button"
@@ -2412,7 +2409,6 @@ export default function App() {
                   <PageIntro
                     eyebrow="CLEAR QUESTIONS, CLEAR ANSWERS"
                     title="Client questions."
-                    subtitle="Direct communication about loan balances, receipts and statements."
                     actions={
                       <button
                         type="button"
@@ -2470,7 +2466,6 @@ export default function App() {
                   <PageIntro
                     eyebrow="STATEMENTS & REPORTS"
                     title="Account statements."
-                    subtitle="Detailed ledger records ready for printing, PDF export and review."
                     actions={
                       <button
                         type="button"
@@ -2558,7 +2553,6 @@ export default function App() {
                   <PageIntro
                     eyebrow="BACKUPS & AUDIT"
                     title="Settings & data protection."
-                    subtitle="Review your data guarantees, export records and verify system state."
                   />
                   <AdministratorPanel profile={profile} onNotify={notify} />
                   <section className="panel" id="settings-cleared-loans-history" style={{marginBottom: 22}}>
@@ -5610,7 +5604,6 @@ function OwnerLoansWorkspace({
       <PageIntro
         eyebrow="CAPITAL & TERMS"
         title="Loans by client."
-        subtitle="Every square box represents a client with the monthly-interest and installment loans they received. Click a box to open their loans."
         actions={
           <button
             type="button"
@@ -6346,7 +6339,6 @@ function BorrowerHomeView({
       <PageIntro
         eyebrow="ACCOUNT SUMMARY"
         title={'Hello, ' + (borrower?.name.split(' ')[0] || 'there') + '.'}
-        subtitle="Key balances across your Velmurugan Capital loans."
         actions={
           <button
             type="button"
@@ -6913,14 +6905,7 @@ function BorrowerLoansView({
           </div>
 
           <div className="borrower-allocation-note">
-            <strong>Terms ({activeLoan.terms_code || 'installment_flat_v1'}):</strong>
-            <span>
-              {isMonthlyRateFlat
-                ? ` Frozen installment schedule (${activeLoan.monthly_rate}%/month × ${monthsCount} months = ${totalRatePct}% total interest on original principal; due ${isSemi ? 'every 15 days' : 'monthly'} per frozen schedule): payments allocate chronologically across installments, clearing interest before principal on each installment.`
-                : isFlat
-                ? ` Frozen total-interest schedule (${activeLoan.monthly_rate}% applied once to original principal): payments allocate chronologically across installments, clearing interest before principal on each installment.`
-                : ' Frozen reducing-balance schedule: payments allocate chronologically across installments, clearing interest before principal on each installment.'}
-            </span>
+            Payments go to the oldest unpaid installment first, covering interest before principal.
           </div>
         </section>
 
@@ -7213,10 +7198,7 @@ function BorrowerLoansView({
         </div>
 
         <div className="borrower-allocation-note">
-          <strong>Terms ({activeLoan.terms_code || 'monthly_remaining_v1'}):</strong>
-          <span>
-            {' '}Simple interest accrues monthly on remaining principal. Repayments clear posted unpaid interest before reducing principal.
-          </span>
+          Interest accrues monthly on the remaining principal. Payments cover posted interest first.
         </div>
       </section>
 
