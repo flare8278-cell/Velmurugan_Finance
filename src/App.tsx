@@ -4948,7 +4948,7 @@ function PageIntro({
 }: {
   eyebrow: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   actions?: ReactNode;
 }) {
   return (
@@ -4956,7 +4956,7 @@ function PageIntro({
       <div>
         <p className="eyebrow">{eyebrow}</p>
         <h1>{title}</h1>
-        <p className="muted">{subtitle}</p>
+        {subtitle && <p className="muted">{subtitle}</p>}
       </div>
       {actions && <div className="actions">{actions}</div>}
     </div>
@@ -6476,7 +6476,6 @@ function BorrowerLoansView({
         <PageIntro
           eyebrow="YOUR LOANS"
           title="Your loans."
-          subtitle="Active loans are shown first. Open any loan for current-month interest status and paid receipts."
         />
 
         {closedLoans.length > 0 && (
@@ -6503,7 +6502,6 @@ function BorrowerLoansView({
         <div className="loan-grid">
           {visibleLoans.map(l => {
             const installmentMode = isInstallmentLoan(l);
-            const loanPayments = getLoanPayments(l.id, payments);
             const settled = isLoanClosed(l);
 
             if (installmentMode) {
@@ -6565,8 +6563,8 @@ function BorrowerLoansView({
                       value={money(l.balance.total)}
                     />
                     <Fact
-                      label="Overdue count"
-                      value={String(instLedger.overdueCount)}
+                      label={`Overdue (${instLedger.overdueCount})`}
+                      value={money(fromPaise(instLedger.overduePaise))}
                     />
                     <Fact
                       label={isLegacyFlatTotal ? 'Total interest' : 'Monthly rate'}
@@ -6579,22 +6577,21 @@ function BorrowerLoansView({
                       }
                     />
                     <Fact
-                      label="Next due amount"
+                      label="Upcoming installment"
                       value={
-                        settled || !instLedger.nextInstallment
-                          ? money(0)
-                          : money(fromPaise(instLedger.nextInstallment.unpaidTotalPaise))
+                        instLedger.nextFutureInstallment
+                          ? money(fromPaise(instLedger.nextFutureInstallment.unpaidTotalPaise))
+                          : '—'
                       }
                     />
                     <Fact
-                      label="Next due date"
+                      label="Upcoming due date"
                       value={
-                        instLedger.nextInstallment
-                          ? date(instLedger.nextInstallment.installment.due_on)
-                          : 'Settled'
+                        instLedger.nextFutureInstallment
+                          ? date(instLedger.nextFutureInstallment.installment.due_on)
+                          : '—'
                       }
                     />
-                    <Fact label="Paid receipts" value={String(loanPayments.length)} />
                   </div>
                   <div className="loan-card-footer">
                     <button
@@ -6671,8 +6668,8 @@ function BorrowerLoansView({
                   <Fact
                     label={
                       ledger.unallocatedInterestPaidPaise > 0
-                        ? `Next due (${money(fromPaise(ledger.unallocatedInterestPaidPaise))} adv. credit)`
-                        : 'Next due amount'
+                        ? `Estimated next interest (${money(fromPaise(ledger.unallocatedInterestPaidPaise))} advance credit)`
+                        : 'Estimated next interest'
                     }
                     value={
                       Number(l.balance.principal) > 0
@@ -6681,7 +6678,6 @@ function BorrowerLoansView({
                     }
                   />
                   <Fact label="Current month" value={cm.label} />
-                  <Fact label="Paid receipts" value={String(loanPayments.length)} />
                 </div>
                 <div className="loan-card-footer">
                   <button
@@ -7362,7 +7358,6 @@ function BorrowerProfileView({
       <PageIntro
         eyebrow="BORROWER PROFILE & MESSAGES"
         title="Profile & communications."
-        subtitle="Your registered borrower records, financer contact details, and direct questions."
         actions={
           <button
             type="button"
@@ -7476,16 +7471,6 @@ function BorrowerProfileView({
           </div>
         )}
       </section>
-
-      <div className="borrower-notice-card">
-        <div className="notice-icon">🛡️</div>
-        <div className="notice-content">
-          <strong>Identity Fields & Document Verification</strong>
-          <p>
-            Borrower identity fields, KYC document uploads (e.g. Aadhaar, PAN card, address proofs), and photo capture await user specifications. Your existing records are securely maintained in Velmurugan Capital's protected ledger.
-          </p>
-        </div>
-      </div>
 
       <section className="panel" style={{marginTop: 20}}>
         <div className="panel-head">

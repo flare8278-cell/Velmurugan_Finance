@@ -53,7 +53,7 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
   // Installment placeholders removed from borrower screens
   assert.ok(!appCode.includes('No persisted installment schedule'), 'Must remove installment schedule placeholder notice');
   assert.ok(!appCode.includes('Installment Calculations'), 'Must remove installment specification placeholder banner');
-  assert.match(appCode, /Borrower identity fields, KYC document uploads.*await user specifications/, 'Must note identity verification awaits user specs under Profile');
+  assert.doesNotMatch(appCode, /KYC document uploads.*await user specifications/, 'Profile should omit unfinished feature placeholders');
 
   // Active-first Loans with preserved access to closed loans & receipts + persisted installment support
   assert.match(appCode, /partitionAndSortBorrowerLoans\(/, 'Loans must separate and sort active loans first');
