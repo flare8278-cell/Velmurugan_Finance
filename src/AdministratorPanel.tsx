@@ -28,6 +28,12 @@ export function AdministratorPanel({
   const [listError, setListError] = useState('');
   const [error, setError] = useState('');
   const [created, setCreated] = useState('');
+  const [resetTarget, setResetTarget] = useState<FinancerAccount | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetNotice, setResetNotice] = useState('');
   const [sessionMsg, setSessionMsg] = useState('');
   const [sessionError, setSessionError] = useState('');
 
@@ -73,6 +79,57 @@ export function AdministratorPanel({
       await loadFinancers();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Administrator creation failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openResetPassword(account: FinancerAccount) {
+    if (resetTarget?.user_id === account.user_id) {
+      setResetTarget(null);
+      setResetPassword('');
+      setResetConfirm('');
+      setResetError('');
+      setShowResetPassword(false);
+      return;
+    }
+    setResetTarget(account);
+    setResetPassword('');
+    setResetConfirm('');
+    setResetError('');
+    setResetNotice('');
+    setShowResetPassword(false);
+  }
+
+  async function resetCoFinancerPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetTarget) return;
+    setResetError('');
+    setResetNotice('');
+    if (resetPassword.length < 12 || resetPassword.length > 128) {
+      setResetError('Use a password of 12–128 characters.');
+      return;
+    }
+    if (resetPassword !== resetConfirm) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    const targetEmail = resetTarget.email;
+    const targetUserId = resetTarget.user_id;
+    try {
+      await api('reset-owner-password', {user_id: targetUserId, password: resetPassword});
+      setResetTarget(null);
+      setResetPassword('');
+      setResetConfirm('');
+      setShowResetPassword(false);
+      const msg = `Password updated for ${targetEmail}. Active sessions were signed out; ask them to type the new password cleanly without old autofill.`;
+      setResetNotice(msg);
+      onNotify?.(`Password updated for ${targetEmail}.`);
+      broadcastWorkspaceChange();
+      await loadFinancers();
+    } catch (cause) {
+      setResetError(cause instanceof Error ? cause.message : 'Unable to update co-financer password.');
     } finally {
       setBusy(false);
     }
@@ -159,36 +216,127 @@ export function AdministratorPanel({
                 {financersLoading && <small className="muted">Refreshing…</small>}
               </div>
               <ErrorText message={listError} />
+              {resetNotice && (
+                <p role="status" className="notice success" style={{marginBottom: 12}}>
+                  {resetNotice}
+                </p>
+              )}
               <div className="financer-list">
-                {financers.map(account => (
-                  <div key={account.user_id} className="financer-row">
-                    <div>
-                      <div style={{display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
-                        <strong>{account.email}</strong>
-                        <span className={'badge ' + (account.is_primary ? '' : 'warm')}>
-                          {account.is_primary ? 'Primary' : 'Co-financer'}
-                        </span>
-                        <span className={'badge ' + (account.active ? '' : 'warm')}>
-                          {account.active ? 'Active' : 'Revoked'}
-                        </span>
+                {financers.map(account => {
+                  const canManage = !account.is_primary && !account.is_self;
+                  const isResetting = resetTarget?.user_id === account.user_id;
+                  return (
+                    <div key={account.user_id} className="financer-entry">
+                      <div className="financer-row">
+                        <div>
+                          <div style={{display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
+                            <strong>{account.email}</strong>
+                            <span className={'badge ' + (account.is_primary ? '' : 'warm')}>
+                              {account.is_primary ? 'Primary' : 'Co-financer'}
+                            </span>
+                            <span className={'badge ' + (account.active ? '' : 'warm')}>
+                              {account.active ? 'Active' : 'Revoked'}
+                            </span>
+                          </div>
+                          <small className="muted">
+                            {account.created_at ? `Added ${date(account.created_at)} · ` : ''}Active sessions: {account.active_sessions}
+                            {account.last_verified_at ? ` · Verification valid until ${date(account.last_verified_at)}` : ''}
+                          </small>
+                        </div>
+                        {canManage && (
+                          <div className="financer-row-actions">
+                            <button
+                              type="button"
+                              className={'button small ' + (isResetting ? 'primary' : 'secondary')}
+                              disabled={busy}
+                              onClick={() => openResetPassword(account)}
+                            >
+                              {isResetting ? 'Close reset' : 'Reset password'}
+                            </button>
+                            <button
+                              type="button"
+                              className={'button small ' + (account.active ? 'danger-outline' : 'secondary')}
+                              disabled={busy}
+                              onClick={() => void toggleFinancerAccess(account)}
+                            >
+                              {account.active ? 'Revoke access' : 'Restore access'}
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <small className="muted">
-                        {account.created_at ? `Added ${date(account.created_at)} · ` : ''}Active sessions: {account.active_sessions}
-                        {account.last_verified_at ? ` · Verification valid until ${date(account.last_verified_at)}` : ''}
-                      </small>
+                      {canManage && isResetting && (
+                        <form className="financer-reset-card" onSubmit={resetCoFinancerPassword}>
+                          <div className="financer-reset-head">
+                            <div>
+                              <strong>Reset password for {account.email}</strong>
+                              <small className="muted">
+                                Updating signs out active sessions for this co-financer; they must verify their next sign-in via email code.
+                              </small>
+                            </div>
+                            <button
+                              type="button"
+                              className="button secondary small"
+                              disabled={busy}
+                              onClick={() => setShowResetPassword(prev => !prev)}
+                            >
+                              {showResetPassword ? 'Hide' : 'Show'}
+                            </button>
+                          </div>
+                          <fieldset disabled={busy} className="fields">
+                            <label>
+                              New password (12+ chars)
+                              <input
+                                name="newFinancerPassword"
+                                type={showResetPassword ? 'text' : 'password'}
+                                autoComplete="new-password"
+                                required
+                                minLength={12}
+                                maxLength={128}
+                                value={resetPassword}
+                                onChange={e => setResetPassword(e.currentTarget.value)}
+                                placeholder="Enter new 12+ character password"
+                              />
+                            </label>
+                            <label>
+                              Confirm new password
+                              <input
+                                name="confirmFinancerPassword"
+                                type={showResetPassword ? 'text' : 'password'}
+                                autoComplete="new-password"
+                                required
+                                minLength={12}
+                                maxLength={128}
+                                value={resetConfirm}
+                                onChange={e => setResetConfirm(e.currentTarget.value)}
+                                placeholder="Re-enter exact new password"
+                              />
+                            </label>
+                          </fieldset>
+                          <div className="financer-reset-meta muted">
+                            <span>Length: {resetPassword.length} characters</span>
+                            {resetPassword !== resetPassword.trim() && (
+                              <span>Heads up: includes a leading or trailing space.</span>
+                            )}
+                          </div>
+                          <ErrorText message={resetError} />
+                          <div className="financer-reset-actions">
+                            <button type="submit" className="button primary small" disabled={busy}>
+                              {busy ? 'Saving…' : 'Save new password'}
+                            </button>
+                            <button
+                              type="button"
+                              className="button secondary small"
+                              disabled={busy}
+                              onClick={() => openResetPassword(account)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
-                    {!account.is_primary && !account.is_self && (
-                      <button
-                        type="button"
-                        className={'button small ' + (account.active ? 'danger-outline' : 'secondary')}
-                        disabled={busy}
-                        onClick={() => void toggleFinancerAccess(account)}
-                      >
-                        {account.active ? 'Revoke access' : 'Restore access'}
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
                 {!financersLoading && financers.length === 0 && !listError && (
                   <p className="muted" style={{fontSize: 13}}>No financer records returned.</p>
                 )}

@@ -6,11 +6,15 @@ const serviceKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const anonKey=Deno.env.get('SUPABASE_ANON_KEY')!;
 const gmailUser=Deno.env.get('GMAIL_SMTP_USER')?.trim();
 const gmailPassword=Deno.env.get('GMAIL_SMTP_APP_PASSWORD')?.replace(/\s/g,'');
-const gmail=gmailUser&&gmailPassword?nodemailer.createTransport({
- host:'smtp.gmail.com',port:465,secure:true,
- auth:{user:gmailUser,pass:gmailPassword},
- connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000,
-}):null;
+const hasGmail=Boolean(gmailUser&&gmailPassword);
+function makeGmailTransport(){
+ if(!hasGmail)return null;
+ return nodemailer.createTransport({
+  host:'smtp.gmail.com',port:465,secure:true,
+  auth:{user:gmailUser!,pass:gmailPassword!},
+  connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000,
+ });
+}
 const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
 const allowed=new Set((Deno.env.get('ALLOWED_ORIGINS')||'https://velmurugan-finance.flare8278.workers.dev,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173').split(',').map(s=>s.trim()).filter(Boolean));
 const hex=(bytes:ArrayBuffer)=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
@@ -59,7 +63,7 @@ Deno.serve(async req=>{
  const respond=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
  if(origin&&!allowed.has(origin))return respond({error:'Origin not allowed'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
- if(req.method==='GET')return respond({service:'finance-api',email_delivery_configured:Boolean(gmail||(Deno.env.get('RESEND_API_KEY')&&Deno.env.get('MAIL_FROM')))});
+ if(req.method==='GET')return respond({service:'finance-api',email_delivery_configured:Boolean(hasGmail||(Deno.env.get('RESEND_API_KEY')&&Deno.env.get('MAIL_FROM')))});
  if(req.method!=='POST')return respond({error:'Method not allowed'},405);
  try{
   if(Number(req.headers.get('content-length')||0)>250000)throw new ApiError('Request too large',413);
@@ -106,21 +110,38 @@ Deno.serve(async req=>{
   if(action==='send-code'){
    const i=await identity(req);if(i.ctx.role!=='owner')throw new ApiError('Owner account required',403);
    const key=Deno.env.get('RESEND_API_KEY'),from=Deno.env.get('MAIL_FROM');
-   if(!gmail&&(!key||!from))throw new ApiError('Verification email is not configured. Ask the owner to configure the email sender.',503);
-   await limit('send-code:'+i.user.id,5,3600);
+   const hasResend=Boolean(key&&from);
+   if(!hasGmail&&!hasResend)throw new ApiError('Verification email is not configured. Ask the owner to configure the email sender.',503);
+   await limit('send-code:'+i.user.id,10,3600);
    const id=crypto.randomUUID(),random=new Uint32Array(1);let value:number;
    do{crypto.getRandomValues(random);value=random[0]}while(value>=4294000000);
    const code=String(value%1000000).padStart(6,'0');
    await rpc('finance_service_issue_code',{p_user:i.user.id,p_session:i.session,p_id:id,p_hash:await hash(serviceKey+':'+id+':'+code)});
    const message={to:i.user.email,subject:'Velmurugan Capital — verification code',text:'Your Velmurugan Capital sign-in code is '+code+'. It expires in 10 minutes. Do not share it.'};
-   try{
-    if(gmail){
-     await gmail.sendMail({...message,from:{name:'Velmurugan Capital',address:gmailUser!}});
-    }else{
-     const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':id},body:JSON.stringify({...message,from})});
-     if(!mail.ok)throw new Error('Email provider rejected the request');
+   let delivered=false;
+   if(hasGmail){
+    const transport=makeGmailTransport();
+    try{
+     await transport!.sendMail({...message,from:{name:'Velmurugan Capital',address:gmailUser!}});
+     delivered=true;
+    }catch(err){
+     const e=err as {code?:unknown;responseCode?:unknown;message?:unknown};
+     console.error('send-code gmail failed',String(e?.code||''),String(e?.responseCode||''),String(e?.message||''));
+    }finally{
+     try{transport?.close();}catch{}
     }
-   }catch{
+   }
+   if(!delivered&&hasResend){
+    try{
+     const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':id},body:JSON.stringify({...message,from})});
+     if(!mail.ok)throw new Error('Resend HTTP '+mail.status);
+     delivered=true;
+    }catch(err){
+     console.error('send-code resend failed',err instanceof Error?err.message:'unknown');
+    }
+   }
+   if(!delivered){
+    await rpc('finance_service_abort_code',{p_user:i.user.id,p_session:i.session,p_id:id}).catch(()=>{});
     throw new ApiError('Email delivery failed. Try again after one minute.',502);
    }
    return respond({challenge_id:id,expires_in:600});
@@ -151,6 +172,21 @@ Deno.serve(async req=>{
    }
    await rpc('finance_service_audit_owner_created',{p_actor:i.user.id,p_new_owner:data.user.id,p_email:email});
    return respond({ok:true});
+  }
+  if(action==='reset-owner-password'){
+   const i=await verifiedOwner(req);
+   if(!i.ctx.is_primary)throw new ApiError('Only the primary administrator can reset co-financer passwords.',403);
+   const targetId=text(body.user_id,50),pw=password(body.password);
+   if(!isUuid(targetId))throw new ApiError('Invalid financer ID',400);
+   if(targetId===i.user.id)throw new ApiError('Cannot reset your own primary administrator password here.',400);
+   await limit('reset-owner-password:'+i.user.id,10,3600);
+   const target=await rpc('finance_service_prepare_owner_password_reset',{p_actor:i.user.id,p_session:i.session,p_target:targetId}) as {email?:string};
+   if(!target?.email)throw new ApiError('Financer account not found',404);
+   const {error}=await admin.auth.admin.updateUserById(targetId,{password:pw});
+   if(error)throw new ApiError('Could not update the co-financer password. Please try again.',502);
+   const clearLimitKey=await hash(serviceKey+':owner-login:'+target.email.toLowerCase());
+   await rpc('finance_service_finish_owner_password_reset',{p_actor:i.user.id,p_session:i.session,p_target:targetId,p_login_limit_key:clearLimitKey});
+   return respond({ok:true,email:target.email});
   }
   if(action==='provision-client'){
    const i=await verifiedOwner(req);const clientId=text(body.client_id,50),pw=password(body.password),sealed=envelope(body.envelope);

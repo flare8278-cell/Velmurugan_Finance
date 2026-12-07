@@ -39,10 +39,17 @@ test('AdministratorPanel and App enforce primary-owner boundaries and global ses
   const app = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
   const api = readFileSync(resolve(root, 'src/api.ts'), 'utf8');
   const docx = readFileSync(resolve(root, 'src/docxArchive.ts'), 'utf8');
+  const fn = readFileSync(resolve(root, 'supabase/functions/finance-api/index.ts'), 'utf8');
 
   assert.match(adminPanel, /finance_list_financers/);
   assert.match(adminPanel, /finance_set_financer_active/);
   assert.match(adminPanel, /finance_revoke_other_sessions/);
+  assert.match(adminPanel, /reset-owner-password/);
+  assert.match(adminPanel, /!account\.is_primary\s*&&\s*!account\.is_self/);
+  assert.match(fn, /action==='reset-owner-password'/);
+  assert.match(fn, /finance_service_prepare_owner_password_reset/);
+  assert.match(fn, /finance_service_finish_owner_password_reset/);
+  assert.match(fn, /finance_service_abort_code/);
   assert.match(app, /profile\?\.is_primary\s*\?/);
   assert.match(api, /signOut\(\{scope:\s*'global'\}\)/);
   assert.match(docx, /\\u0000-\\u0008/);

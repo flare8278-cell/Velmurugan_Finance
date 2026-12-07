@@ -137,5 +137,90 @@ do $$ begin
   end if;
 end $$;
 
+-- Verify service-only password reset & abort RPCs are unreachable from authenticated role,
+-- and verify primary-only co-financer password reset revokes target sessions cleanly.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000501","session_id":"00000000-0000-0000-0000-000000000511"}', false);
+set local role authenticated;
+do $$ begin
+  begin
+    perform public.finance_service_prepare_owner_password_reset(
+      '00000000-0000-0000-0000-000000000501',
+      '00000000-0000-0000-0000-000000000511',
+      '00000000-0000-0000-0000-000000000502'
+    );
+    raise exception 'TEST FAIL: authenticated called prepare owner password reset';
+  exception when insufficient_privilege then null; end;
+
+  begin
+    perform public.finance_service_abort_code(
+      '00000000-0000-0000-0000-000000000501',
+      '00000000-0000-0000-0000-000000000511',
+      gen_random_uuid()
+    );
+    raise exception 'TEST FAIL: authenticated called abort code';
+  exception when insufficient_privilege then null; end;
+end $$;
+
+reset role;
+insert into auth.sessions(id, user_id) values
+  ('00000000-0000-0000-0000-000000000515', '00000000-0000-0000-0000-000000000502');
+insert into finance_private.owner_verifications(user_id, session_id, expires_at) values
+  ('00000000-0000-0000-0000-000000000502', '00000000-0000-0000-0000-000000000515', now() + interval '8 hours');
+
+do $$
+declare
+  v_prep jsonb;
+begin
+  -- Restore active = true so we test password reset while active
+  update public.finance_profiles set active = true where user_id = '00000000-0000-0000-0000-000000000502';
+
+  -- Secondary co-financer session cannot reset anyone's password even via service wrapper
+  begin
+    perform public.finance_service_prepare_owner_password_reset(
+      '00000000-0000-0000-0000-000000000502',
+      '00000000-0000-0000-0000-000000000515',
+      '00000000-0000-0000-0000-000000000501'
+    );
+    raise exception 'TEST FAIL: co-financer prepared owner password reset';
+  exception when insufficient_privilege then null; end;
+
+  -- Primary cannot reset self via co-financer reset
+  begin
+    perform public.finance_service_prepare_owner_password_reset(
+      '00000000-0000-0000-0000-000000000501',
+      '00000000-0000-0000-0000-000000000511',
+      '00000000-0000-0000-0000-000000000501'
+    );
+    raise exception 'TEST FAIL: primary prepared reset for self';
+  exception when others then
+    if sqlerrm not like '%Cannot reset your own%' then raise; end if;
+  end;
+
+  v_prep := public.finance_service_prepare_owner_password_reset(
+    '00000000-0000-0000-0000-000000000501',
+    '00000000-0000-0000-0000-000000000511',
+    '00000000-0000-0000-0000-000000000502'
+  );
+  if v_prep->>'email' <> 'cofinancer@example.invalid' then
+    raise exception 'TEST FAIL: unexpected prepare email payload: %', v_prep;
+  end if;
+
+  perform public.finance_service_finish_owner_password_reset(
+    '00000000-0000-0000-0000-000000000501',
+    '00000000-0000-0000-0000-000000000511',
+    '00000000-0000-0000-0000-000000000502'
+  );
+
+  if exists(select 1 from auth.sessions where user_id = '00000000-0000-0000-0000-000000000502') then
+    raise exception 'TEST FAIL: co-financer sessions survived password reset';
+  end if;
+  if exists(select 1 from finance_private.owner_verifications where user_id = '00000000-0000-0000-0000-000000000502') then
+    raise exception 'TEST FAIL: co-financer verifications survived password reset';
+  end if;
+  if not exists(select 1 from public.finance_audit_events where action = 'owner.password_reset' and entity_id = '00000000-0000-0000-0000-000000000502') then
+    raise exception 'TEST FAIL: missing owner.password_reset audit event';
+  end if;
+end $$;
+
 rollback;
 \echo 'PASS: primary governance, co-financer revocation, session revocation and clean client auth cascade'
