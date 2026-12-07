@@ -1,7 +1,11 @@
 export type AppTheme = 'dark' | 'light';
+export type ThemeScope = 'auth' | 'workspace';
 
 export const THEME_STORAGE_KEY = 'velmurugan-theme';
+export const THEME_AUTH_STORAGE_KEY = 'velmurugan-theme-auth';
+export const THEME_WORKSPACE_STORAGE_KEY = 'velmurugan-theme-workspace';
 export const THEME_EVENT = 'velmurugan-theme-change';
+const AUTH_SESSION_STORAGE_KEY = 'velmurugan-auth';
 
 export const THEME_PALETTE = {
   midnightBlack: '#030407',
@@ -9,23 +13,53 @@ export const THEME_PALETTE = {
   acidLime: '#D4FF24'
 } as const;
 
-export function normalizeTheme(value: unknown): AppTheme {
-  return value === 'light' ? 'light' : 'dark';
+export function defaultThemeForScope(scope: ThemeScope = 'auth'): AppTheme {
+  return scope === 'workspace' ? 'light' : 'dark';
 }
 
-export function readStoredTheme(): AppTheme {
+export function themeStorageKeyForScope(scope: ThemeScope = 'auth'): string {
+  return scope === 'workspace' ? THEME_WORKSPACE_STORAGE_KEY : THEME_AUTH_STORAGE_KEY;
+}
+
+export function normalizeTheme(value: unknown, fallback: AppTheme = 'dark'): AppTheme {
+  if (value === 'light' || value === 'dark') return value;
+  return fallback;
+}
+
+export function detectInitialThemeScope(): ThemeScope {
   try {
-    if (typeof window === 'undefined') return 'dark';
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (typeof window === 'undefined') return 'auth';
+    if (
+      window.sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY) !== null ||
+      window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY) !== null
+    ) {
+      return 'workspace';
+    }
+  } catch {
+    // Ignore storage read failures in restricted environments.
+  }
+  return 'auth';
+}
+
+export function readStoredTheme(scope: ThemeScope = 'auth'): AppTheme {
+  const fallback = defaultThemeForScope(scope);
+  try {
+    if (typeof window === 'undefined') return fallback;
+    const saved = window.localStorage.getItem(themeStorageKeyForScope(scope));
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
     // Ignore storage read failures in restricted environments.
   }
-  return 'dark';
+  return fallback;
 }
 
-export function applyTheme(theme: AppTheme): AppTheme {
-  const next = normalizeTheme(theme);
+export function applyTheme(
+  theme: AppTheme,
+  options?: {scope?: ThemeScope; persist?: boolean}
+): AppTheme {
+  const scope = options?.scope ?? 'auth';
+  const persist = options?.persist ?? true;
+  const next = normalizeTheme(theme, defaultThemeForScope(scope));
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.theme = next;
     document.documentElement.style.colorScheme = next;
@@ -41,8 +75,10 @@ export function applyTheme(theme: AppTheme): AppTheme {
   }
   try {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(THEME_STORAGE_KEY, next);
-      window.dispatchEvent(new CustomEvent(THEME_EVENT, {detail: next}));
+      if (persist) {
+        window.localStorage.setItem(themeStorageKeyForScope(scope), next);
+      }
+      window.dispatchEvent(new CustomEvent(THEME_EVENT, {detail: {theme: next, scope}}));
     }
   } catch {
     // Ignore storage write failures cleanly.

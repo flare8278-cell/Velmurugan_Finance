@@ -13,8 +13,9 @@ import {createRoot} from 'react-dom/client';
 import App from './App';
 import './styles.css';
 import './paty-theme.css';
-import {applyTheme, readStoredTheme} from './theme';
+import {applyTheme, detectInitialThemeScope, readStoredTheme} from './theme';
 
-applyTheme(readStoredTheme());
+const initialScope = detectInitialThemeScope();
+applyTheme(readStoredTheme(initialScope), {scope: initialScope, persist: false});
 
 createRoot(document.getElementById('root')!).render(<App/>);

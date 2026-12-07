@@ -2,6 +2,7 @@ import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import type {FormEvent, ReactNode} from 'react';
 import {Login, VerifyEmail, ErrorText} from './Auth';
 import {ThemeToggle} from './ThemeToggle';
+import {applyTheme, readStoredTheme, type ThemeScope} from './theme';
 import {AdministratorPanel} from './AdministratorPanel';
 import {ClientContactForm} from './ClientContactForm';
 import {
@@ -318,6 +319,12 @@ export default function App() {
   const owner = profile?.role === 'owner';
   const canEnterWorkspace = Boolean(profile && (owner ? profile.verified : profile.active));
   canEnterWorkspaceRef.current = canEnterWorkspace;
+  const themeScope: ThemeScope =
+    canEnterWorkspace || (initial && hasStoredAuthSession()) ? 'workspace' : 'auth';
+
+  useEffect(() => {
+    applyTheme(readStoredTheme(themeScope), {scope: themeScope, persist: false});
+  }, [themeScope]);
 
   const resetPrivate = useCallback(() => {
     authEpoch.current++;
@@ -1640,7 +1647,7 @@ export default function App() {
           </div>
           <div className="topbar-actions">
             <span className="date-label">{date(data.business_date || businessDate())}</span>
-            <ThemeToggle compact />
+            <ThemeToggle compact scope="workspace" />
             <button
               type="button"
               className="text-button"

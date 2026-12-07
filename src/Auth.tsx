@@ -50,7 +50,7 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
         <div className="login-card">
           <div className="login-card-top">
             <span className="mini-mark">V</span>
-            <ThemeToggle compact />
+            <ThemeToggle compact scope="auth" />
           </div>
           <h2>Welcome back.</h2>
           <p className="muted">Sign in to your finance workspace.</p>
@@ -200,7 +200,7 @@ export function VerifyEmail({
       <section className="login-card">
         <div className="login-card-top">
           <span className="mini-mark">✓</span>
-          <ThemeToggle compact />
+          <ThemeToggle compact scope="auth" />
         </div>
         <p className="eyebrow">ONE MORE STEP</p>
         <h2>Verify your sign-in.</h2>
