@@ -34,7 +34,7 @@ html:root {
   --font-editorial: 'Instrument Serif', Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
-.login-side, .login-card, .button.secondary,
+.login-card, .button.secondary,
 .dialog, table, .stat, .panel {
   background: var(--surface);
   color: var(--text);
@@ -67,7 +67,6 @@ th {
   color: var(--gold-text);
 }
 .stat strong { color: var(--text); }
-.login-story, .interactive-globe-container { background-color: #030407; }
 .login-story-hero em { color: var(--gold-text); }
 .login-card label, .login-card .fine, .login-card .muted { font-size: 14px; }
 :focus-visible { outline: 2px solid #d4ff24; outline-offset: 2px; }
@@ -126,9 +125,6 @@ html:root { --text-muted: #a1b2c8; }
 }
 
 @media (max-width: 900px) {
-  .login-story-hero {
-    background: radial-gradient(ellipse at 35% 50%, rgba(3, 4, 7, 0.94) 0%, rgba(3, 4, 7, 0.78) 58%, rgba(3, 4, 7, 0.25) 88%, transparent 100%);
-  }
 }
 
 @media (max-width: 600px) {
@@ -197,8 +193,6 @@ html[data-theme="dark"] body,
 html[data-theme="dark"] .app-shell,
 html[data-theme="dark"] .main-shell,
 html[data-theme="dark"] .main-content,
-html[data-theme="dark"] .login-page,
-html[data-theme="dark"] .login-side,
 html[data-theme="dark"] .center-page {
   background: #030407;
   color: var(--text);
@@ -458,21 +452,9 @@ html[data-theme="light"] body,
 html[data-theme="light"] .app-shell,
 html[data-theme="light"] .main-shell,
 html[data-theme="light"] .main-content,
-html[data-theme="light"] .center-page,
-html[data-theme="light"] .login-side {
+html[data-theme="light"] .center-page {
   background: #f2f5fa;
   color: #030407;
-}
-
-html[data-theme="light"] .login-page {
-  background: #f2f5fa;
-}
-
-/* Keep the cosmic 4K spinning globe pane midnight black so stars blend seamlessly */
-html[data-theme="light"] .login-story,
-html[data-theme="light"] .interactive-globe-container {
-  background-color: #030407;
-  color: #f3f6fc;
 }
 
 html[data-theme="light"] .login-story-hero h1,

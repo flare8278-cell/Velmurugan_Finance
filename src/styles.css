@@ -188,7 +188,9 @@ button:disabled {
   display: grid;
   grid-template-columns: 55fr 45fr;
   min-height: 100vh;
-  background: #03080e;
+  background:
+    url('./assets/login-starfield.png') center / 700px 700px repeat,
+    radial-gradient(ellipse at 38% 45%, #18283a 0%, #0a1522 55%, #03080e 100%);
   color: #f0f6fc;
 }
 
@@ -199,16 +201,6 @@ button:disabled {
   flex-direction: column;
   justify-content: space-between;
   padding: 48px;
-  background: #03080e;
-}
-
-.login-story::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  box-shadow: inset 0 0 60px 20px #03080e;
-  pointer-events: none;
-  z-index: 2;
 }
 
 .interactive-globe-container {
@@ -222,10 +214,6 @@ button:disabled {
   display: grid;
   place-items: center;
   container-type: size;
-  background:
-    url('./assets/login-starfield.png') center / 700px 700px repeat,
-    radial-gradient(ellipse at 70% 45%, #18283a 0%, #0a1522 55%, #03080e 100%);
-  box-shadow: inset 0 0 60px 24px #03080e;
   z-index: 1;
 }
 
@@ -319,10 +307,6 @@ button:disabled {
   display: grid;
   place-items: center;
   container-type: size;
-  background:
-    url('./assets/login-starfield.png') center / 700px 700px repeat,
-    radial-gradient(ellipse at 70% 45%, #18283a 0%, #0a1522 55%, #03080e 100%);
-  box-shadow: inset 0 0 60px 24px #03080e;
 }
 
 .globe-fallback-sphere {
@@ -377,7 +361,6 @@ button:disabled {
   position: relative;
   z-index: 5;
   padding: 16px 20px;
-  background: radial-gradient(ellipse at 15% 45%, rgba(3, 8, 14, 0.92) 0%, rgba(3, 8, 14, 0.7) 48%, rgba(3, 8, 14, 0.22) 75%, transparent 100%);
 }
 
 .login-story-hero h1 {
@@ -413,7 +396,6 @@ button:disabled {
   align-items: center;
   justify-content: center;
   padding: 32px 24px;
-  background: #03080e;
   color: var(--text);
 }
 
@@ -2441,7 +2423,6 @@ footer {
     max-width: 100%;
     margin: 8px 0;
     padding: 12px 14px;
-    background: radial-gradient(ellipse at 35% 50%, rgba(3, 8, 14, 0.9) 0%, rgba(3, 8, 14, 0.72) 55%, rgba(3, 8, 14, 0.2) 85%, transparent 100%);
   }
   .login-story-hero .eyebrow {
     font-size: 11px;
