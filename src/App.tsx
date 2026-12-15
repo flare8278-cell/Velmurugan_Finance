@@ -216,6 +216,7 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState('');
   const [mobile, setMobile] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
+  const [loanRequestType, setLoanRequestType] = useState('');
   const [activeClient, setActiveClient] = useState<Client | null>(null);
   const [chosenClient, setChosenClient] = useState(
     () => initialHistoryView.chosenClient
@@ -965,6 +966,7 @@ export default function App() {
   }, [saving, receipt, clearPaymentDrafts]);
 
   function open(kind: Modal, client = '', loan = '') {
+    setLoanRequestType('');
     setFormError('');
     setDetailNotice('');
     if (kind !== 'payment') {
@@ -1285,10 +1287,12 @@ export default function App() {
       } else if (modal === 'question') {
         await rpc('finance_ask_question', {
           p_client: owner ? f.get('client') : profile!.client_id,
-          p_subject: f.get('subject'),
-          p_body: f.get('body')
+          p_subject: loanRequestType ? `Loan Request: ${loanRequestType}` : f.get('subject'),
+          p_body: loanRequestType
+            ? [`Loan Type: ${loanRequestType}`, f.get('amount') && `Requested Amount: ₹${f.get('amount')}`, f.get('body') && `Notes: ${f.get('body')}`].filter(Boolean).join('\n')
+            : f.get('body')
         });
-        notify('Question saved.');
+        notify(loanRequestType ? 'Loan request sent.' : 'Question saved.');
       }
       setModal(null);
       clearPaymentDrafts();
@@ -1896,6 +1900,10 @@ export default function App() {
                     payments={data.payments}
                     installments={data.installments || []}
                     businessDateValue={data.business_date || businessDate()}
+                    onRequestLoan={type => {
+                      open('question');
+                      setLoanRequestType(type);
+                    }}
                     onOpenLoans={(tab = 'active') => {
                       setSelectedLoanId(null);
                       setLoansFilter(tab);
@@ -2840,7 +2848,7 @@ export default function App() {
               edit_loan: 'Update loan record',
               payment: 'Get money',
               credentials: 'Client login & secret wallet',
-              question: 'Ask a question',
+              question: loanRequestType ? `Request a ${loanRequestType.toLowerCase()}` : 'Ask a question',
               client_detail: 'Client account & history',
               delete_client: 'Delete client & all records',
               delete_loan: 'Delete cleared loan',
@@ -4792,10 +4800,12 @@ export default function App() {
                       </select>
                     </>
                   )}
-                  <Field label="Subject" name="subject" required maxLength={150} />
+                  {loanRequestType
+                    ? <Field label="Requested amount (₹)" name="amount" type="number" min="1" step="0.01" />
+                    : <Field label="Subject" name="subject" required maxLength={150} />}
                   <label>
-                    Your question
-                    <textarea name="body" required maxLength={4000} />
+                    {loanRequestType ? 'Notes (optional)' : 'Your question'}
+                    <textarea name="body" required={!loanRequestType} maxLength={loanRequestType ? 3500 : 4000} />
                   </label>
                 </>
               )}
@@ -6204,7 +6214,8 @@ function BorrowerHomeView({
   payments,
   installments,
   businessDateValue,
-  onOpenLoans
+  onOpenLoans,
+  onRequestLoan
 }: {
   borrower?: Client;
   loans: Loan[];
@@ -6213,6 +6224,7 @@ function BorrowerHomeView({
   installments: LoanInstallment[];
   businessDateValue: string;
   onOpenLoans: (tab?: 'active' | 'closed') => void;
+  onRequestLoan: (type: string) => void;
 }) {
   const summary = summarizeBorrowerHome(
     loans,
@@ -6408,6 +6420,16 @@ function BorrowerHomeView({
           }
         />
       </div>
+      <details className="panel">
+        <summary className="panel-body">Request a loan</summary>
+        <div className="panel-body actions">
+          {['Property Loan', 'Gold Loan', 'Personal Loan'].map(type => (
+            <button className="button secondary" type="button" key={type} onClick={() => onRequestLoan(type)}>
+              {type}
+            </button>
+          ))}
+        </div>
+      </details>
     </>
   );
 }
