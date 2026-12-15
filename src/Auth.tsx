@@ -39,8 +39,8 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
           <div className="login-story-hero">
             <p className="eyebrow">CAPITAL & CONFIDENCE</p>
             <h1>
-              Every account.<br />
-              <em>A clearer picture.</em>
+              Creating Wealth.<br />
+              <em>Defining Legacies.</em>
             </h1>
             <p>Secure records for your business. Clear balances for the people who trust you.</p>
           </div>
