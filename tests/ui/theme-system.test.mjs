@@ -114,7 +114,8 @@ test('CSS, main.tsx, Auth.tsx, and App.tsx wire Dark login default and Light hom
     'main.tsx must apply scoped default without polluting explicit storage'
   );
   assert.match(mainCode, /@fontsource\/plus-jakarta-sans\/latin-700\.css/);
-  assert.match(mainCode, /@fontsource\/instrument-serif\/latin-400-italic\.css/);
+  assert.match(mainCode, /@fontsource\/plus-jakarta-sans\/latin-800\.css/);
+  assert.doesNotMatch(mainCode, /instrument-serif/);
   assert.match(mainCode, /@fontsource\/jetbrains-mono\/latin-500\.css/);
 
   const authCode = readFileSync(resolve('src/Auth.tsx'), 'utf8');
@@ -134,7 +135,8 @@ test('CSS, main.tsx, Auth.tsx, and App.tsx wire Dark login default and Light hom
   assert.match(cssCode, /#1558c9/i, 'paty-theme.css must include Electric Cobalt Blue (#1558C9)');
   assert.match(cssCode, /#030407/i, 'paty-theme.css must include Midnight Black (#030407)');
   assert.match(cssCode, /Plus Jakarta Sans/);
-  assert.match(cssCode, /Instrument Serif/);
+  assert.doesNotMatch(cssCode, /Instrument Serif/);
+  assert.match(cssCode, /\.login-story-hero em[\s\S]*?font-style:\s*normal/);
   assert.match(cssCode, /JetBrains Mono/);
   assert.match(cssCode, /tabular-nums/);
 });

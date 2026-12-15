@@ -31,7 +31,6 @@ html:root {
   --danger: #f87171;
   --font-body: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-heading: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-editorial: 'Instrument Serif', Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 .login-card, .button.secondary,
@@ -1160,24 +1159,24 @@ h1, h2, h3, h4, h5, h6,
 .login-story .brand span b,
 .brand-title b.gold,
 .welcome-banner h2 em {
-  font-family: var(--font-editorial);
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-family: var(--font-heading);
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: -0.025em;
 }
 
 .login-story-hero em {
-  font-size: 1.16em;
-  line-height: 1.02;
+  font-size: 1em;
+  line-height: 1.08;
 }
 
 .welcome-banner h2 em {
-  font-size: 1.2em;
+  font-size: 1em;
 }
 
 .brand-title b.gold,
 .login-story .brand span b {
-  font-size: 1.15em;
+  font-size: 1em;
 }
 
 .eyebrow {
