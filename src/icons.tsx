@@ -364,6 +364,78 @@ export function MoonIcon({size = 15, className, strokeWidth = 2}: IconProps): Re
   );
 }
 
+export function ClockIcon({size = 14, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </svg>
+  );
+}
+
+export function InfoIcon({size = 14, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="16" x2="12" y2="12" />
+      <line x1="12" y1="8" x2="12.01" y2="8" />
+    </svg>
+  );
+}
+
+export function BankIcon({size = 16, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <line x1="3" y1="22" x2="21" y2="22" />
+      <line x1="6" y1="18" x2="6" y2="11" />
+      <line x1="10" y1="18" x2="10" y2="11" />
+      <line x1="14" y1="18" x2="14" y2="11" />
+      <line x1="18" y1="18" x2="18" y2="11" />
+      <polygon points="12 2 20 7 4 7" />
+    </svg>
+  );
+}
+
+export function HelpCircleIcon({size = 16, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+      <line x1="12" y1="17" x2="12.01" y2="17" />
+    </svg>
+  );
+}
+
+export function BellIcon({size = 16, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+  );
+}
+
+export function HomePropertyIcon({size = 18, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <path d="M3 10.5L12 3l9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+      <path d="M9 21v-6h6v6" />
+    </svg>
+  );
+}
+
+export function GoldLoanIcon({size = 18, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <polygon points="6 3 18 3 22 9 12 21 2 9 6 3" />
+      <line x1="2" y1="9" x2="22" y2="9" />
+      <line x1="12" y1="21" x2="8.5" y2="9" />
+      <line x1="12" y1="21" x2="15.5" y2="9" />
+    </svg>
+  );
+}
+
 export function PageIcon({page, size = 18, className}: {page: Page; size?: number; className?: string}): ReactElement {
   switch (page) {
     case 'overview':

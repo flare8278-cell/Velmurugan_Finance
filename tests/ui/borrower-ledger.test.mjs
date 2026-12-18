@@ -426,6 +426,8 @@ test('getLoanPayments filters/sorts payments and buildReceiptHtml safely escapes
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), 'Must render escaped reference');
   assert.ok(html.includes('Arun &lt;Owner&gt;'), 'Must escape client name');
   assert.ok(html.includes('monthly_remaining_v1'), 'Must state persisted loan terms code');
+  assert.ok(html.includes('Velmurugan Capital'), 'HTML receipt title must display Velmurugan Capital');
+  assert.ok(html.includes('VELMURUGAN CAPITAL · PAYMENT RECEIPT'), 'HTML receipt eyebrow must display VELMURUGAN CAPITAL');
 });
 
 test('followingMonthEndYmd handles month-end transitions and leap years', () => {

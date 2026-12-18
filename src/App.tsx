@@ -1,4 +1,4 @@
-import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
+import {Fragment, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {FormEvent, ReactNode} from 'react';
 import {Login, VerifyEmail, ErrorText} from './Auth';
 import {ThemeToggle} from './ThemeToggle';
@@ -52,8 +52,23 @@ import {
   SheetIcon,
   DownloadIcon,
   PrinterIcon,
-  TrashIcon
+  TrashIcon,
+  ClockIcon,
+  InfoIcon,
+  BankIcon,
+  HelpCircleIcon,
+  BellIcon,
+  HomePropertyIcon,
+  GoldLoanIcon,
+  ReportsIcon
 } from './icons';
+import {
+  LOAN_REQUEST_TYPES,
+  type LoanRequestType,
+  buildLoanRequestBody,
+  buildLoanRequestSubject,
+  parseLoanRequest
+} from './lib/loanRequest';
 import {generateDocxArchive, downloadDocx} from './docxArchive';
 import {
   buildOverviewCsv,
@@ -70,6 +85,9 @@ import {
   allocateLoanInterestCharges,
   buildReceiptHtml,
   estimateMonthlyInterestPaise,
+  formatDueDeltaLabel,
+  formatOrdinal,
+  formatOrdinalDate,
   formatReceiptFilename,
   fromPaise,
   getExpectedInstallmentCount,
@@ -131,6 +149,7 @@ type Modal =
   | 'payment'
   | 'credentials'
   | 'question'
+  | 'loan_request'
   | 'client_detail'
   | 'delete_client'
   | 'delete_loan'
@@ -216,7 +235,6 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState('');
   const [mobile, setMobile] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
-  const [loanRequestType, setLoanRequestType] = useState('');
   const [activeClient, setActiveClient] = useState<Client | null>(null);
   const [chosenClient, setChosenClient] = useState(
     () => initialHistoryView.chosenClient
@@ -268,6 +286,15 @@ export default function App() {
     }
   });
   const [archiveDownloaded, setArchiveDownloaded] = useState(false);
+  const [driveCallbackStatus, setDriveCallbackStatus] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('drive') || '';
+  });
+  const [driveConnectedNotice, setDriveConnectedNotice] = useState(false);
+  const [clientProfilePhotoUrl, setClientProfilePhotoUrl] = useState('');
+  const [loanRequestType, setLoanRequestType] = useState<LoanRequestType>('Property Loan');
+  const [loanRequestAmount, setLoanRequestAmount] = useState('');
+  const [loanRequestNotes, setLoanRequestNotes] = useState('');
   const [purgeInput, setPurgeInput] = useState('');
   const [purgeSafetyResult, setPurgeSafetyResult] = useState('');
 
@@ -286,6 +313,7 @@ export default function App() {
   const historySyncedRef = useRef(false);
   const applyingPopstateRef = useRef<AppHistoryView | null>(null);
   const canEnterWorkspaceRef = useRef(false);
+  const prevOpenLoanRequestCountRef = useRef<number | null>(null);
   savingRef.current = saving;
   sessionPresentRef.current = sessionPresent;
 
@@ -319,6 +347,38 @@ export default function App() {
 
   const owner = profile?.role === 'owner';
   const canEnterWorkspace = Boolean(profile && (owner ? profile.verified : profile.active));
+
+  const loanRequests = useMemo(() => {
+    const items = data.queries
+      .map(q => parseLoanRequest(q, data.messages))
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    return items.sort((a, b) => {
+      if (a.question.status !== b.question.status) {
+        return a.question.status === 'open' ? -1 : 1;
+      }
+      return b.question.created_at.localeCompare(a.question.created_at);
+    });
+  }, [data.queries, data.messages]);
+
+  const openLoanRequests = useMemo(
+    () => loanRequests.filter(item => item.question.status === 'open'),
+    [loanRequests]
+  );
+
+  useEffect(() => {
+    if (!owner || !hasLoadedWorkspaceRef.current) {
+      prevOpenLoanRequestCountRef.current = null;
+      return;
+    }
+    const prev = prevOpenLoanRequestCountRef.current;
+    if (prev !== null && openLoanRequests.length > prev) {
+      const latest = openLoanRequests[0];
+      const requester =
+        data.clients.find(c => c.id === latest?.question.client_id)?.name || 'A client';
+      notify(`New loan request: ${latest?.loanType || 'Loan'} from ${requester}`);
+    }
+    prevOpenLoanRequestCountRef.current = openLoanRequests.length;
+  }, [owner, openLoanRequests, data.clients]);
   canEnterWorkspaceRef.current = canEnterWorkspace;
   const themeScope: ThemeScope =
     canEnterWorkspace || (initial && hasStoredAuthSession()) ? 'workspace' : 'auth';
@@ -349,6 +409,11 @@ export default function App() {
     setCollectionDate('');
     setReceipt(null);
     setArchiveDownloaded(false);
+    setDriveConnectedNotice(false);
+    setClientProfilePhotoUrl(prev => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
     setPurgeInput('');
     setPurgeSafetyResult('');
     setChosenClient('');
@@ -837,6 +902,33 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    if (!driveCallbackStatus || !canEnterWorkspace || !owner) return;
+    const status = driveCallbackStatus;
+    setDriveCallbackStatus('');
+    if (typeof window !== 'undefined') {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('drive');
+      const cleaned =
+        nextUrl.pathname +
+        (nextUrl.search ? nextUrl.search : '') +
+        (nextUrl.hash ? nextUrl.hash : '');
+      window.history.replaceState(window.history.state, '', cleaned || '/');
+    }
+    if (status === 'connected') {
+      setDriveConnectedNotice(true);
+      if (profile?.is_primary) setPage('settings');
+      notify('Google Drive connected for borrower profile photos.');
+    } else if (status === 'folder_error') {
+      if (profile?.is_primary) setPage('settings');
+      notify('Google Drive account must have write access to the configured folder.');
+    } else {
+      if (profile?.is_primary) setPage('settings');
+      notify('Google Drive authorization expired or was declined. Start again from Settings.');
+    }
+  }, [driveCallbackStatus, canEnterWorkspace, owner, profile?.is_primary]);
+
+
+  useEffect(() => {
     if (!vaultKey) {
       setVaultUnlockedAt(null);
       return;
@@ -966,7 +1058,6 @@ export default function App() {
   }, [saving, receipt, clearPaymentDrafts]);
 
   function open(kind: Modal, client = '', loan = '') {
-    setLoanRequestType('');
     setFormError('');
     setDetailNotice('');
     if (kind !== 'payment') {
@@ -1287,12 +1378,23 @@ export default function App() {
       } else if (modal === 'question') {
         await rpc('finance_ask_question', {
           p_client: owner ? f.get('client') : profile!.client_id,
-          p_subject: loanRequestType ? `Loan Request: ${loanRequestType}` : f.get('subject'),
-          p_body: loanRequestType
-            ? [`Loan Type: ${loanRequestType}`, f.get('amount') && `Requested Amount: ₹${f.get('amount')}`, f.get('body') && `Notes: ${f.get('body')}`].filter(Boolean).join('\n')
-            : f.get('body')
+          p_subject: f.get('subject'),
+          p_body: f.get('body')
         });
-        notify(loanRequestType ? 'Loan request sent.' : 'Question saved.');
+        notify('Question saved.');
+      } else if (modal === 'loan_request') {
+        await rpc('finance_ask_question', {
+          p_client: profile!.client_id,
+          p_subject: buildLoanRequestSubject(loanRequestType),
+          p_body: buildLoanRequestBody({
+            loanType: loanRequestType,
+            amount: loanRequestAmount,
+            notes: loanRequestNotes
+          })
+        });
+        setLoanRequestAmount('');
+        setLoanRequestNotes('');
+        notify('Loan request sent to Velmurugan Capital.');
       }
       setModal(null);
       clearPaymentDrafts();
@@ -1608,6 +1710,11 @@ export default function App() {
                 <PageIcon page={p} size={18} />
               </span>
               {!owner && p === 'overview' ? 'Home' : labels[p]}
+              {owner && p === 'questions' && openLoanRequests.length > 0 && (
+                <span className="nav-notify-badge" aria-label={`${openLoanRequests.length} open loan requests`}>
+                  {openLoanRequests.length}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -1617,8 +1724,17 @@ export default function App() {
             Every balance comes from your secure account records.
           </div>
           <div className="sidebar-user">
-            <span className="avatar gold-avatar">
-              {owner ? 'VC' : avatarInitial(data.clients[0]?.name, 'C')}
+            <span className={'avatar gold-avatar' + (!owner && clientProfilePhotoUrl ? ' has-photo' : '')}>
+              {!owner && clientProfilePhotoUrl ? (
+                <img
+                  src={clientProfilePhotoUrl}
+                  alt={data.clients[0]?.name ? `${data.clients[0].name} profile photo` : 'Profile photo'}
+                />
+              ) : owner ? (
+                'VC'
+              ) : (
+                avatarInitial(data.clients[0]?.name, 'C')
+              )}
             </span>
             <div>
               <strong>{owner ? 'Financer' : data.clients[0]?.name || 'Client'}</strong>
@@ -1748,6 +1864,47 @@ export default function App() {
                         </>
                       }
                     />
+                    {openLoanRequests.length > 0 && (() => {
+                      const latest = openLoanRequests[0];
+                      const latestClient = data.clients.find(
+                        c => c.id === latest.question.client_id
+                      );
+                      return (
+                        <button
+                          type="button"
+                          className="owner-loan-notify-bar"
+                          onClick={() => {
+                            setThread(latest.question.id);
+                            setPage('questions');
+                          }}
+                        >
+                          <span className="owner-loan-notify-left">
+                            <span className="owner-loan-notify-icon">
+                              <BellIcon size={15} />
+                            </span>
+                            <span className="owner-loan-notify-count">
+                              {openLoanRequests.length}
+                            </span>
+                            <span className="owner-loan-notify-text">
+                              <strong>
+                                {openLoanRequests.length === 1
+                                  ? 'New loan request'
+                                  : `${openLoanRequests.length} new loan requests`}
+                              </strong>
+                              <span>
+                                {' · '}
+                                {latest.loanType}
+                                {latest.amount ? ` (${latest.amount})` : ''} from{' '}
+                                {latestClient?.name || 'Client'}
+                              </span>
+                            </span>
+                          </span>
+                          <span className="owner-loan-notify-cta">
+                            View requests <ChevronRightIcon size={14} />
+                          </span>
+                        </button>
+                      );
+                    })()}
                     <div className="overview-mode-tabs" role="tablist" aria-label="Overview view mode">
                       <button
                         type="button"
@@ -1900,14 +2057,17 @@ export default function App() {
                     payments={data.payments}
                     installments={data.installments || []}
                     businessDateValue={data.business_date || businessDate()}
-                    onRequestLoan={type => {
-                      open('question');
-                      setLoanRequestType(type);
-                    }}
                     onOpenLoans={(tab = 'active') => {
                       setSelectedLoanId(null);
                       setLoansFilter(tab);
                       setPage('loans');
+                    }}
+                    onRequestLoan={loanType => {
+                      setLoanRequestType(loanType);
+                      setLoanRequestAmount('');
+                      setLoanRequestNotes('');
+                      setFormError('');
+                      setModal('loan_request');
                     }}
                   />
                 )
@@ -2427,6 +2587,98 @@ export default function App() {
                       </button>
                     }
                   />
+                  {loanRequests.length > 0 && (
+                    <section className="panel loan-requests-panel" aria-label="Client loan requests">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Loan requests</h2>
+                          <small>
+                            {openLoanRequests.length > 0
+                              ? `${openLoanRequests.length} pending ${openLoanRequests.length === 1 ? 'request' : 'requests'} from clients`
+                              : 'All loan requests reviewed'}
+                          </small>
+                        </div>
+                        {openLoanRequests.length > 0 && (
+                          <span className="badge warm">{openLoanRequests.length} pending</span>
+                        )}
+                      </div>
+                      <div className="loan-requests-list">
+                        {loanRequests.map(req => {
+                          const requester = data.clients.find(
+                            c => c.id === req.question.client_id
+                          );
+                          const isOpen = req.question.status === 'open';
+                          return (
+                            <article
+                              key={req.question.id}
+                              className={'loan-request-card ' + (isOpen ? 'is-open' : 'is-resolved')}
+                            >
+                              <div className="loan-request-card-top">
+                                <div className="loan-request-who">
+                                  <strong>{requester?.name || 'Client'}</strong>
+                                  <small>
+                                    {requester?.customer_code ? `ID: ${requester.customer_code}` : ''}
+                                    {requester?.phone ? ` · ${requester.phone}` : ''}
+                                    {' · '}
+                                    {date(req.question.created_at)}
+                                  </small>
+                                </div>
+                                <div className="loan-request-badges">
+                                  <span className="loan-request-type-badge">{req.loanType}</span>
+                                  {req.amount && (
+                                    <span className="loan-request-amount-badge">{req.amount}</span>
+                                  )}
+                                  <span className={'badge ' + (isOpen ? 'warm' : '')}>
+                                    {isOpen ? 'pending' : 'done'}
+                                  </span>
+                                </div>
+                              </div>
+                              {req.notes && <p className="loan-request-notes">{req.notes}</p>}
+                              <div className="loan-request-actions">
+                                {requester && (
+                                  <button
+                                    type="button"
+                                    className="button primary small"
+                                    onClick={() => open('loan', requester.id)}
+                                  >
+                                    <GiveMoneyIcon size={13} /> Give money
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="button secondary small"
+                                  onClick={() => setThread(req.question.id)}
+                                >
+                                  View thread
+                                </button>
+                                {isOpen && (
+                                  <button
+                                    type="button"
+                                    className="button secondary small"
+                                    onClick={async () => {
+                                      try {
+                                        await rpc('finance_resolve_question', {
+                                          p_query: req.question.id,
+                                          p_resolved: true
+                                        });
+                                        await reload({force: true});
+                                        broadcastWorkspaceChange();
+                                        notify('Loan request marked done.');
+                                      } catch (e) {
+                                        notify(errorMessage(e));
+                                      }
+                                    }}
+                                  >
+                                    <CheckIcon size={13} /> Mark done
+                                  </button>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
                   <QuestionThreads
                     queries={data.queries}
                     messages={data.messages}
@@ -2451,6 +2703,15 @@ export default function App() {
                   onReload={reload}
                   notify={notify}
                   onAskQuestion={() => open('question')}
+                  profilePhotoUrl={clientProfilePhotoUrl}
+                  onPhotoUploaded={blobUrl => {
+                    if (blobUrl) {
+                      setClientProfilePhotoUrl(prev => {
+                        if (prev && prev !== blobUrl) URL.revokeObjectURL(prev);
+                        return blobUrl;
+                      });
+                    }
+                  }}
                 />
               )}
               {page === 'wallet' && owner && (
@@ -2735,10 +2996,17 @@ export default function App() {
                         <div className="drive-connector-box">
                           <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
                             <ShieldIcon size={16} />
-                            <strong style={{fontSize: 13, color: '#f0f6fc'}}>Google Drive & External Cold Storage</strong>
+                            <strong className="drive-connector-title">Google Drive &amp; Profile Photo Storage</strong>
                           </div>
-                          <p className="muted" style={{fontSize: 12, lineHeight: 1.5}}>
-                            A folder URL identifies the destination folder only and cannot authorize Google Drive directly. Cloud synchronization requires an authorized OAuth connector. To archive your records to Google Drive or external cold storage, download the executive DOCX archive or JSON ledger above and upload it manually to your destination folder.
+                          {profile?.is_primary ? (
+                            <p className="muted">Google Drive connection is awaiting setup.</p>
+                          ) : (
+                            <p className="muted" style={{fontSize: 12, margin: 0}}>
+                              Reserved for the Primary Administrator. Co-financer accounts cannot authorize the Google Drive connector.
+                            </p>
+                          )}
+                          <p className="muted" style={{fontSize: 12, lineHeight: 1.5, margin: 0}}>
+                            Connecting Google Drive authorizes borrower profile photo uploads directly to your configured Drive folder. For full ledger backups, download the executive DOCX archive or JSON ledger above and save a copy to your destination folder.
                           </p>
                           <div className="drive-connector-input-row">
                             <input
@@ -2848,7 +3116,8 @@ export default function App() {
               edit_loan: 'Update loan record',
               payment: 'Get money',
               credentials: 'Client login & secret wallet',
-              question: loanRequestType ? `Request a ${loanRequestType.toLowerCase()}` : 'Ask a question',
+              question: 'Ask a question',
+              loan_request: 'Request a loan',
               client_detail: 'Client account & history',
               delete_client: 'Delete client & all records',
               delete_loan: 'Delete cleared loan',
@@ -4800,12 +5069,52 @@ export default function App() {
                       </select>
                     </>
                   )}
-                  {loanRequestType
-                    ? <Field label="Requested amount (₹)" name="amount" type="number" min="1" step="0.01" />
-                    : <Field label="Subject" name="subject" required maxLength={150} />}
+                  <Field label="Subject" name="subject" required maxLength={150} />
                   <label>
-                    {loanRequestType ? 'Notes (optional)' : 'Your question'}
-                    <textarea name="body" required={!loanRequestType} maxLength={loanRequestType ? 3500 : 4000} />
+                    Your question
+                    <textarea name="body" required maxLength={4000} />
+                  </label>
+                </>
+              )}
+              {modal === 'loan_request' && (
+                <>
+                  <label>Loan type</label>
+                  <div className="loan-request-type-pills" role="radiogroup" aria-label="Loan type">
+                    {LOAN_REQUEST_TYPES.map(type => (
+                      <button
+                        key={type}
+                        type="button"
+                        role="radio"
+                        aria-checked={loanRequestType === type}
+                        className={'loan-request-pill ' + (loanRequestType === type ? 'active' : '')}
+                        onClick={() => setLoanRequestType(type)}
+                      >
+                        {type}
+                      </button>
+                    ))}
+                  </div>
+                  <label>
+                    Requested amount (₹)
+                    <input
+                      type="number"
+                      name="loan_request_amount"
+                      min={100}
+                      step="any"
+                      placeholder="e.g. 50000"
+                      value={loanRequestAmount}
+                      onChange={e => setLoanRequestAmount(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Notes (optional)
+                    <textarea
+                      name="loan_request_notes"
+                      maxLength={2000}
+                      placeholder="Purpose, collateral details, or preferred tenure…"
+                      value={loanRequestNotes}
+                      onChange={e => setLoanRequestNotes(e.target.value)}
+                    />
                   </label>
                 </>
               )}
@@ -6224,7 +6533,7 @@ function BorrowerHomeView({
   installments: LoanInstallment[];
   businessDateValue: string;
   onOpenLoans: (tab?: 'active' | 'closed') => void;
-  onRequestLoan: (type: string) => void;
+  onRequestLoan: (loanType: LoanRequestType) => void;
 }) {
   const summary = summarizeBorrowerHome(
     loans,
@@ -6275,142 +6584,109 @@ function BorrowerHomeView({
       ? 'All recorded loans active'
       : 'No loans on record';
 
-  const isCleared =
-    summary.statusKind === 'cleared_paid' ||
-    summary.statusKind === 'cleared_upcoming' ||
-    summary.statusKind === 'cleared_mixed' ||
-    summary.statusKind === 'settled';
+  const isCleared = summary.statusKind === 'settled';
+  const hasOverdueOrDue =
+    summary.statusKind === 'overdue' ||
+    summary.statusKind === 'due_today' ||
+    summary.unpaidInterest > 0;
 
   const statusClass = isCleared
     ? 'status-cleared'
-    : summary.statusKind === 'overdue'
+    : hasOverdueOrDue
     ? 'status-overdue'
     : 'status-warm';
 
-  let statusBadge = 'Posted interest cleared';
-  let statusMeta = `${monthText} · As of ${date(businessDateValue)}`;
-  let statusHeadline = '';
-  let statusBody = '';
+  const dueDateRaw = summary.earliestNextDueOn || businessDateValue;
+  const dueDelta = !isCleared ? formatDueDeltaLabel(dueDateRaw, businessDateValue) : '';
+  const dueDateLabel = date(dueDateRaw);
 
-  if (summary.statusKind === 'cleared_paid') {
-    statusBadge = 'Current month paid';
-    statusMeta = `${monthText} · Paid in full`;
-    statusHeadline = `${money(summary.currentMonthPaidAmount)} posted for ${monthText} paid in full`;
-    statusBody =
-      `All due charges through ${monthText} are cleared.` +
-      (summary.upcomingInterestEstimate > 0 && summary.earliestNextDueOn
-        ? ` Next pre-posting monthly estimate of ${money(summary.upcomingInterestEstimate)} is expected on ${date(summary.earliestNextDueOn)}.`
-        : '');
-  } else if (summary.statusKind === 'cleared_upcoming') {
-    statusBadge = 'Posted interest cleared · Upcoming (pre-posting)';
-    statusMeta = `${monthText} · Not yet posted`;
-    statusHeadline = `No posted interest due yet · Upcoming estimate ${money(summary.upcomingInterestEstimate)}`;
-    statusBody =
-      `All prior charges are cleared. Your next scheduled charge is pre-posting (not yet due) with upcoming interest estimated at ${money(summary.upcomingInterestEstimate)} on ${summary.earliestNextDueOn ? date(summary.earliestNextDueOn) : 'next due date'}.`;
-  } else if (summary.statusKind === 'cleared_mixed') {
-    statusBadge = 'Posted interest cleared · Paid & upcoming';
-    statusMeta = `${monthText} · ${summary.paidCurrentMonthLoansCount} paid · ${summary.prePostingLoansCount} upcoming`;
-    statusHeadline = `No unpaid due interest · ${summary.paidCurrentMonthLoansCount} paid, ${summary.prePostingLoansCount} upcoming`;
-    statusBody =
-      `${monthText} payments of ${money(summary.currentMonthPaidAmount)} are cleared on ${summary.paidCurrentMonthLoansCount} ${summary.paidCurrentMonthLoansCount === 1 ? 'loan' : 'loans'}; upcoming pre-posting interest across active loans is estimated at ${money(summary.upcomingInterestEstimate)}.`;
-  } else if (summary.statusKind === 'settled') {
-    statusBadge = summary.totalLoansCount > 0 ? 'All loans settled' : 'No active loans';
-    statusMeta = `As of ${date(businessDateValue)}`;
-    statusHeadline =
-      summary.totalLoansCount > 0
-        ? 'All loan balances and posted interest settled'
-        : 'No active loans on record';
-    statusBody =
-      summary.closedLoansCount > 0
-        ? 'Closed loan ledgers and paid receipts remain available under Loans.'
-        : 'Active loans and monthly interest status will appear here once disbursed.';
+  let statusBadge = 'Due';
+  let statusHeadline = money(summary.totalBalance);
+
+  if (summary.statusKind === 'settled') {
+    statusBadge = summary.totalLoansCount > 0 ? 'Settled' : 'No active loans';
+    statusHeadline = money(0);
   } else if (summary.statusKind === 'overdue') {
-    statusBadge = `${summary.overdueCount} overdue (${overdueBreakdownText})`;
-    statusMeta = `${money(summary.overdueAmount)} overdue · As of ${date(businessDateValue)}`;
-    statusHeadline =
-      summary.overdueInstallmentCount > 0 && summary.overdueChargeCount === 0
-        ? `${summary.overdueInstallmentCount} overdue ${summary.overdueInstallmentCount === 1 ? 'installment' : 'installments'} (${money(summary.overdueAmount)})`
-        : `${money(summary.overdueAmount)} overdue across ${summary.overdueCount} ${summary.overdueCount === 1 ? 'item' : 'items'}`;
-    statusBody =
-      'Unpaid past-due charges or installments are recorded on your account. Repayments clear interest before reducing principal.';
+    statusBadge = `${summary.overdueCount} Overdue`;
+    statusHeadline = money(summary.overdueAmount);
   } else if (summary.statusKind === 'due_today') {
-    statusBadge = `${summary.dueTodayCount} due today`;
-    statusMeta = `${date(businessDateValue)} · Open today`;
-    statusHeadline = `${money(summary.unpaidInterest)} due today`;
-    statusBody = `Charges or installments are due today (${date(businessDateValue)}). Repayments clear interest before reducing principal.`;
+    statusBadge = `${summary.dueTodayCount} Due today`;
+    statusHeadline = money(summary.unpaidInterest);
+  } else if (summary.unpaidInterest > 0) {
+    statusBadge = 'Due now';
+    statusHeadline = money(summary.unpaidInterest);
+  } else if (summary.statusKind === 'cleared_paid') {
+    statusBadge = 'Current month paid';
+    statusHeadline =
+      summary.upcomingInterestEstimate > 0
+        ? money(summary.upcomingInterestEstimate)
+        : money(summary.totalBalance);
   } else {
-    statusBadge = 'Unpaid posted interest';
-    statusMeta = `${summary.unpaidChargeCount} open posted`;
-    statusHeadline = `${money(summary.unpaidInterest)} posted interest open`;
-    statusBody =
-      'Posted monthly charges remain unpaid on your active loans. Repayments clear posted interest before reducing principal.';
+    statusBadge = 'Posted interest cleared · Upcoming (pre-posting)';
+    statusHeadline =
+      summary.upcomingInterestEstimate > 0
+        ? money(summary.upcomingInterestEstimate)
+        : money(summary.totalBalance);
   }
 
   return (
-    <>
+    <div className="bh-shell">
       <PageIntro
         eyebrow="ACCOUNT SUMMARY"
         title={'Hello, ' + (borrower?.name.split(' ')[0] || 'there') + '.'}
-        actions={
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => onOpenLoans('active')}
-          >
-            View loans <ChevronRightIcon size={14} />
-          </button>
-        }
       />
 
-      <section className={'borrower-home-status ' + statusClass}>
-        <div className="borrower-home-status-top">
-          <span
-            className={
-              'borrower-charge-badge ' +
-              (isCleared
-                ? 'paid'
-                : summary.statusKind === 'overdue'
-                ? 'overdue'
-                : 'warm')
-            }
-          >
-            {isCleared && <CheckIcon size={13} />}
-            <span>{statusBadge}</span>
-          </span>
-          <span className="borrower-hero-counter">{statusMeta}</span>
+      <section className={'borrower-home-status bh-hero ' + statusClass}>
+        <div className="bh-hero-main">
+          <div className="bh-hero-left">
+            <div className="bh-hero-badges">
+              <span
+                className={
+                  'borrower-charge-badge ' +
+                  (isCleared ? 'paid' : hasOverdueOrDue ? 'overdue' : 'warm')
+                }
+              >
+                {isCleared && <CheckIcon size={13} />}
+                <span>{statusBadge}</span>
+              </span>
+              {dueDelta && (
+                <span className={'bh-countdown-pill ' + (hasOverdueOrDue ? 'is-urgent' : '')}>
+                  <ClockIcon size={12} /> {dueDateLabel} · {dueDelta}
+                </span>
+              )}
+            </div>
+            <strong className="borrower-home-status-title bh-hero-amount">
+              {statusHeadline}
+            </strong>
+          </div>
+
+          <div className="bh-hero-right">
+            <button
+              type="button"
+              className="bh-cta-btn"
+              onClick={() => onOpenLoans('active')}
+            >
+              View loans <ChevronRightIcon size={16} />
+            </button>
+          </div>
         </div>
-        <strong className="borrower-home-status-title">{statusHeadline}</strong>
-        <p className="borrower-home-status-copy">{statusBody}</p>
       </section>
 
-      <div className="stats borrower-home-stats">
+      <div className="stats borrower-home-stats bh-stats">
         <Stat
           label="Total outstanding"
           value={money(summary.totalBalance)}
-          hint={
-            summary.activeLoansCount > 0
-              ? `Principal ${money(summary.remainingPrincipal)} + due interest ${money(summary.unpaidInterest)}`
-              : 'No outstanding balance'
-          }
           feature
-          onClick={() => onOpenLoans('active')}
-        />
-        <Stat
-          label="Upcoming interest estimate"
-          value={money(summary.upcomingInterestEstimate)}
-          hint={upcomingHint}
           onClick={() => onOpenLoans('active')}
         />
         <Stat
           label="Posted unpaid interest"
           value={money(summary.unpaidInterest)}
-          hint={interestHint}
           onClick={() => onOpenLoans('active')}
         />
         <Stat
           label="Active loans"
           value={String(summary.activeLoansCount)}
-          hint={activeLoansHint}
           onClick={() =>
             onOpenLoans(
               summary.activeLoansCount === 0 && summary.closedLoansCount > 0
@@ -6420,17 +6696,55 @@ function BorrowerHomeView({
           }
         />
       </div>
-      <details className="panel">
-        <summary className="panel-body">Request a loan</summary>
-        <div className="panel-body actions">
-          {['Property Loan', 'Gold Loan', 'Personal Loan'].map(type => (
-            <button className="button secondary" type="button" key={type} onClick={() => onRequestLoan(type)}>
-              {type}
-            </button>
-          ))}
+
+      <details className="bh-request-section">
+        <summary className="bh-request-toggle">Request a loan</summary>
+        <div className="bh-request-grid">
+          <button
+            type="button"
+            className="bh-request-card"
+            onClick={() => onRequestLoan('Property Loan')}
+          >
+            <span className="bh-request-icon">
+              <HomePropertyIcon size={18} />
+            </span>
+            <span className="bh-request-copy">
+              <strong>Property Loan</strong>
+              <small>Residential or commercial property</small>
+            </span>
+            <ChevronRightIcon size={16} className="bh-request-arrow" />
+          </button>
+          <button
+            type="button"
+            className="bh-request-card"
+            onClick={() => onRequestLoan('Gold Loan')}
+          >
+            <span className="bh-request-icon">
+              <GoldLoanIcon size={18} />
+            </span>
+            <span className="bh-request-copy">
+              <strong>Gold Loan</strong>
+              <small>Quick loan against gold ornaments</small>
+            </span>
+            <ChevronRightIcon size={16} className="bh-request-arrow" />
+          </button>
+          <button
+            type="button"
+            className="bh-request-card"
+            onClick={() => onRequestLoan('Personal Loan')}
+          >
+            <span className="bh-request-icon">
+              <UserIcon size={18} />
+            </span>
+            <span className="bh-request-copy">
+              <strong>Personal Loan</strong>
+              <small>Flexible funds for personal needs</small>
+            </span>
+            <ChevronRightIcon size={16} className="bh-request-arrow" />
+          </button>
         </div>
       </details>
-    </>
+    </div>
   );
 }
 
@@ -6461,6 +6775,22 @@ function BorrowerLoansView({
   onReceipt: (payment: Payment) => void;
   onDownloadReceipt: (payment: Payment) => void;
 }) {
+  const [detailSubview, setDetailSubview] = useState<'detail' | 'schedule' | 'receipts'>('detail');
+  const [infoNote, setInfoNote] = useState<string>('');
+
+  useEffect(() => {
+    setInfoNote('');
+    if (!selectedLoanId) {
+      setDetailSubview('detail');
+    }
+  }, [selectedLoanId]);
+
+  const openLoanWithView = (loanId: string, subview: 'detail' | 'schedule' | 'receipts') => {
+    setDetailSubview(subview);
+    setInfoNote('');
+    onSelectLoan(loanId);
+  };
+
   const activeLoan = selectedLoanId
     ? loans.find(l => l.id === selectedLoanId) || null
     : null;
@@ -6475,15 +6805,6 @@ function BorrowerLoansView({
     );
     const showingClosed = loanFilter === 'closed' && closedLoans.length > 0;
     const visibleLoans = showingClosed ? closedLoans : activeLoans;
-    const closedIds = new Set(closedLoans.map(l => l.id));
-    const closedReceipts = payments
-      .filter(p => closedIds.has(p.loan_id))
-      .slice()
-      .sort(
-        (a, b) =>
-          b.paid_on.localeCompare(a.paid_on) ||
-          b.created_at.localeCompare(a.created_at)
-      );
 
     return (
       <>
@@ -6492,28 +6813,26 @@ function BorrowerLoansView({
           title="Your loans."
         />
 
-        {closedLoans.length > 0 && (
-          <div className="loan-scope-bar" role="group" aria-label="Loan status filter">
-            <button
-              type="button"
-              className={'loan-scope-btn ' + (!showingClosed ? 'active' : '')}
-              aria-pressed={!showingClosed}
-              onClick={() => onChangeLoanFilter('active')}
-            >
-              Active loans ({activeLoans.length})
-            </button>
-            <button
-              type="button"
-              className={'loan-scope-btn ' + (showingClosed ? 'active' : '')}
-              aria-pressed={showingClosed}
-              onClick={() => onChangeLoanFilter('closed')}
-            >
-              Closed &amp; receipts ({closedLoans.length})
-            </button>
-          </div>
-        )}
+        <div className="b-seg-tabs" role="group" aria-label="Loan status filter">
+          <button
+            type="button"
+            className={'b-seg-tab ' + (!showingClosed ? 'is-active' : '')}
+            aria-pressed={!showingClosed}
+            onClick={() => onChangeLoanFilter('active')}
+          >
+            Active ({activeLoans.length})
+          </button>
+          <button
+            type="button"
+            className={'b-seg-tab ' + (showingClosed ? 'is-active' : '')}
+            aria-pressed={showingClosed}
+            onClick={() => onChangeLoanFilter('closed')}
+          >
+            Closed &amp; receipts ({closedLoans.length})
+          </button>
+        </div>
 
-        <div className="loan-grid">
+        <div className="b-loan-list">
           {visibleLoans.map(l => {
             const installmentMode = isInstallmentLoan(l);
             const settled = isLoanClosed(l);
@@ -6524,100 +6843,129 @@ function BorrowerLoansView({
                 installments,
                 businessDateValue
               );
-              const instCount = instLedger.rows.length || getExpectedInstallmentCount(l) || Number(l.installment_months || 0);
-              const needsAttention =
-                instLedger.overdueCount > 0 ||
-                instLedger.dueTodayCount > 0 ||
-                Number(l.balance.interest) > 0;
-              const badgeText = settled
-                ? 'Settled'
-                : instLedger.overdueCount > 0
-                ? `${instLedger.overdueCount} overdue`
-                : instLedger.dueTodayCount > 0
-                ? `${instLedger.dueTodayCount} due today`
-                : `${instLedger.remainingCount}/${instCount} left`;
-
-              const isFlat = isFlatInstallmentLoan(l);
-              const isMonthlyRateFlat = isMonthlyRateFlatInstallmentLoan(l);
-              const isLegacyFlatTotal = isLegacyFlatTotalLoan(l);
+              const instCount =
+                instLedger.rows.length ||
+                getExpectedInstallmentCount(l) ||
+                Number(l.installment_months || 0);
               const isSemi = isSemimonthlyInstallmentLoan(l);
+              const nextInst = instLedger.nextInstallment;
+              const currentDuePaise =
+                instLedger.overduePaise + instLedger.dueTodayPaise > 0
+                  ? instLedger.overduePaise + instLedger.dueTodayPaise
+                  : nextInst?.unpaidTotalPaise || 0;
+              const balanceDisplayPaise = settled
+                ? 0
+                : instLedger.maxPaymentPaise || toPaise(l.balance.total);
+
+              const stripTone = settled
+                ? 'is-paid'
+                : instLedger.overdueCount > 0
+                ? 'is-overdue'
+                : 'is-upcoming';
+              const stripLabel = settled
+                ? 'Loan settled'
+                : instLedger.overdueCount > 0
+                ? `${instLedger.overdueCount} overdue (${money(fromPaise(instLedger.overduePaise))})`
+                : instLedger.dueTodayCount > 0 && nextInst
+                ? `Due today · ${date(nextInst.installment.due_on)}`
+                : nextInst
+                ? `Upcoming on ${date(nextInst.installment.due_on)}`
+                : 'Active schedule';
+
               return (
                 <article
-                  className="loan-card loan-card-action"
+                  className="b-loan-card"
                   key={l.id}
-                  onClick={() => onSelectLoan(l.id)}
+                  onClick={() => openLoanWithView(l.id, 'detail')}
                 >
-                  <div className="panel-head">
-                    <div>
-                      <h2>
-                        Loan #{l.id.slice(0, 8).toUpperCase()}
-                        <span className="loan-borrowed-amount">
-                          Borrowed {money(l.original_principal)}
+                  <div className={'b-loan-strip ' + stripTone}>
+                    {settled ? <CheckIcon size={14} /> : <ClockIcon size={14} />}
+                    <span>{stripLabel}</span>
+                  </div>
+
+                  <div className="b-loan-card-body">
+                    <div className="b-loan-grid">
+                      <div className="b-kv-cell">
+                        <span className="b-kv-label">
+                          Total Balance
+                          <button
+                            type="button"
+                            className="b-info-btn"
+                            title="Remaining scheduled balance (capital + scheduled interest)"
+                            aria-label="Total balance info"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setInfoNote(prev =>
+                                prev === l.id
+                                  ? ''
+                                  : l.id
+                              );
+                            }}
+                          >
+                            <InfoIcon size={13} />
+                          </button>
                         </span>
-                      </h2>
-                      <small>
-                        Disbursed on {date(l.disbursed_on)} ·{' '}
-                        {instCount}
-                        {isMonthlyRateFlat
-                          ? isSemi
-                            ? `x 15-day EMI (${l.installment_months} mo)`
-                            : 'x monthly EMI'
-                          : isFlat
-                          ? 'x flat EMI'
-                          : 'x reducing EMI'}
-                      </small>
+                        <strong className="b-kv-value">{money(fromPaise(balanceDisplayPaise))}</strong>
+                      </div>
+                      <div className="b-kv-cell is-right">
+                        <span className="b-kv-label">Loan Type</span>
+                        <strong className="b-kv-value">
+                          {isSemi ? '15-Day Instalment' : 'Monthly Instalment'}
+                        </strong>
+                      </div>
+                      <div className="b-kv-cell">
+                        <span className="b-kv-label">Current Due Amount</span>
+                        <strong className={'b-kv-value' + (currentDuePaise > 0 ? ' is-unpaid' : '')}>
+                          {money(fromPaise(currentDuePaise))}
+                        </strong>
+                      </div>
+                      <div className="b-kv-cell is-right">
+                        <span className="b-kv-label">Disbursed On</span>
+                        <strong className="b-kv-value">{date(l.disbursed_on)}</strong>
+                      </div>
                     </div>
-                    <span className={'badge ' + (needsAttention && !settled ? 'warm' : '')}>
-                      {badgeText}
+
+                    {infoNote === l.id && (
+                      <p className="b-inline-hint">
+                        Borrowed {money(l.original_principal)} · Remaining principal {money(l.balance.principal)} · Loan #{l.id.slice(0, 8).toUpperCase()}
+                      </p>
+                    )}
+
+                    <div className="b-loan-actions">
+                      <button
+                        type="button"
+                        className="b-btn-outline"
+                        onClick={e => {
+                          e.stopPropagation();
+                          openLoanWithView(l.id, 'detail');
+                        }}
+                      >
+                        View Details
+                      </button>
+                      <button
+                        type="button"
+                        className="b-btn-primary"
+                        onClick={e => {
+                          e.stopPropagation();
+                          openLoanWithView(l.id, settled ? 'receipts' : 'schedule');
+                        }}
+                      >
+                        {settled ? 'View Receipts' : 'Instalment Details'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={'b-loan-foot ' + (settled ? 'is-mint' : 'is-warn')}>
+                    <span className="b-foot-dot" aria-hidden="true">
+                      {settled ? '✓' : '!'}
                     </span>
-                  </div>
-                  <div className="loan-facts">
-                    <Fact
-                      label="Total outstanding"
-                      value={money(l.balance.total)}
-                    />
-                    <Fact
-                      label={`Overdue (${instLedger.overdueCount})`}
-                      value={money(fromPaise(instLedger.overduePaise))}
-                    />
-                    <Fact
-                      label={isLegacyFlatTotal ? 'Total interest' : 'Monthly rate'}
-                      value={
-                        isMonthlyRateFlat
-                          ? `${l.monthly_rate}%/mo (${getInstallmentTotalRatePercent(l)}% total) · ${l.installment_months}m`
-                          : isLegacyFlatTotal
-                          ? `${l.monthly_rate}% total · ${l.installment_months || instLedger.rows.length}m`
-                          : `${l.monthly_rate}% · ${l.installment_months || instLedger.rows.length}m`
-                      }
-                    />
-                    <Fact
-                      label="Upcoming installment"
-                      value={
-                        instLedger.nextFutureInstallment
-                          ? money(fromPaise(instLedger.nextFutureInstallment.unpaidTotalPaise))
-                          : '—'
-                      }
-                    />
-                    <Fact
-                      label="Upcoming due date"
-                      value={
-                        instLedger.nextFutureInstallment
-                          ? date(instLedger.nextFutureInstallment.installment.due_on)
-                          : '—'
-                      }
-                    />
-                  </div>
-                  <div className="loan-card-footer">
-                    <button
-                      type="button"
-                      className="button primary loan-open-btn"
-                      onClick={e => {
-                        e.stopPropagation();
-                        onSelectLoan(l.id);
-                      }}
-                    >
-                      Open loan details <ChevronRightIcon size={14} />
-                    </button>
+                    <span>
+                      {settled
+                        ? `All ${instCount} instalments paid in full`
+                        : instLedger.overdueCount > 0
+                        ? `${instLedger.paidCount} of ${instCount} paid · ${instLedger.overdueCount} overdue`
+                        : `${instLedger.paidCount} of ${instCount} instalments paid · ${instLedger.remainingCount} left`}
+                    </span>
                   </div>
                 </article>
               );
@@ -6630,84 +6978,129 @@ function BorrowerLoansView({
               businessDateValue
             );
             const cm = ledger.currentMonthStatus;
-            const needsAttention =
+            const currentDuePaise =
+              Number(l.balance.interest) > 0
+                ? toPaise(l.balance.interest)
+                : Number(l.balance.principal) > 0
+                ? ledger.upcomingInterestEstimatePaise
+                : 0;
+            const hasOverdue =
               cm.state === 'overdue' ||
-              cm.state === 'due_today' ||
-              cm.state === 'partial' ||
-              cm.priorUnpaidPaise > 0 ||
-              Number(l.balance.interest) > 0;
-            const badgeText = settled
-              ? 'Settled'
-              : cm.hasPostedCharge && cm.unpaidPaise > 0
-              ? cm.label
-              : cm.priorUnpaidPaise > 0
-              ? 'Prior interest unpaid'
+              cm.label.includes('Overdue') ||
+              cm.priorUnpaidPaise > 0;
+            const stripTone = settled
+              ? 'is-paid'
+              : hasOverdue
+              ? 'is-overdue'
               : cm.hasPostedCharge && cm.state === 'paid'
-              ? 'Current month paid'
-              : 'Pre-posting';
+              ? 'is-paid'
+              : 'is-upcoming';
+            const nextDateText = cm.dueOn || l.next_due_on;
+            const stripLabel = settled
+              ? 'Loan settled'
+              : hasOverdue
+              ? `${cm.label}${cm.dueOn ? ` · ${date(cm.dueOn)}` : ''}`
+              : cm.state === 'due_today' || cm.state === 'partial'
+              ? `${cm.label}${cm.dueOn ? ` · ${date(cm.dueOn)}` : ''}`
+              : cm.hasPostedCharge && cm.state === 'paid'
+              ? `Current month paid${l.next_due_on ? ` · Next ${date(l.next_due_on)}` : ''}`
+              : `Upcoming on ${date(nextDateText)}`;
 
             return (
               <article
-                className="loan-card loan-card-action"
+                className="b-loan-card"
                 key={l.id}
-                onClick={() => onSelectLoan(l.id)}
+                onClick={() => openLoanWithView(l.id, 'detail')}
               >
-                <div className="panel-head">
-                  <div>
-                      <h2>
-                        Loan #{l.id.slice(0, 8).toUpperCase()}
-                        <span className="loan-borrowed-amount">
-                          Borrowed {money(l.original_principal)}
-                        </span>
-                      </h2>
-                    <small>Disbursed on {date(l.disbursed_on)}</small>
+                <div className={'b-loan-strip ' + stripTone}>
+                  {stripTone === 'is-paid' ? <CheckIcon size={14} /> : <ClockIcon size={14} />}
+                  <span>{stripLabel}</span>
+                </div>
+
+                <div className="b-loan-card-body">
+                  <div className="b-loan-grid">
+                    <div className="b-kv-cell">
+                      <span className="b-kv-label">
+                        Total Outstanding
+                        <button
+                          type="button"
+                          className="b-info-btn"
+                          title="Principal remaining plus posted unpaid interest"
+                          aria-label="Total outstanding info"
+                          onClick={e => {
+                            e.stopPropagation();
+                            setInfoNote(prev => (prev === l.id ? '' : l.id));
+                          }}
+                        >
+                          <InfoIcon size={13} />
+                        </button>
+                      </span>
+                      <strong className="b-kv-value">{money(l.balance.total)}</strong>
+                    </div>
+                    <div className="b-kv-cell is-right">
+                      <span className="b-kv-label">Loan Type</span>
+                      <strong className="b-kv-value">Monthly Interest ({l.monthly_rate}%)</strong>
+                    </div>
+                    <div className="b-kv-cell">
+                      <span className="b-kv-label">
+                        {Number(l.balance.interest) > 0 ? 'Posted Unpaid Due' : 'Next Interest Due'}
+                      </span>
+                      <strong className={'b-kv-value' + (currentDuePaise > 0 ? ' is-unpaid' : '')}>
+                        {money(fromPaise(currentDuePaise))}
+                      </strong>
+                    </div>
+                    <div className="b-kv-cell is-right">
+                      <span className="b-kv-label">Disbursed On</span>
+                      <strong className="b-kv-value">{date(l.disbursed_on)}</strong>
+                    </div>
                   </div>
-                  <span className={'badge ' + (needsAttention && !settled ? 'warm' : '')}>
-                    {badgeText}
+
+                  {infoNote === l.id && (
+                    <p className="b-inline-hint">
+                      Borrowed {money(l.original_principal)} · Principal remaining {money(l.balance.principal)} · Loan #{l.id.slice(0, 8).toUpperCase()}
+                    </p>
+                  )}
+
+                  <div className="b-loan-actions">
+                    <button
+                      type="button"
+                      className="b-btn-outline"
+                      onClick={e => {
+                        e.stopPropagation();
+                        openLoanWithView(l.id, 'detail');
+                      }}
+                    >
+                      View Details
+                    </button>
+                    <button
+                      type="button"
+                      className="b-btn-primary"
+                      onClick={e => {
+                        e.stopPropagation();
+                        openLoanWithView(l.id, settled ? 'receipts' : 'schedule');
+                      }}
+                    >
+                      {settled ? 'View Receipts' : 'Monthly Schedule'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className={'b-loan-foot ' + (settled ? 'is-mint' : 'is-warn')}>
+                  <span className="b-foot-dot" aria-hidden="true">
+                    {settled ? '✓' : '!'}
                   </span>
-                </div>
-                <div className="loan-facts">
-                  <Fact
-                    label="Total outstanding"
-                    value={money(l.balance.total)}
-                  />
-                  <Fact
-                    label="Posted unpaid interest"
-                    value={money(l.balance.interest)}
-                  />
-                  <Fact
-                    label="Monthly rate"
-                    value={String(l.monthly_rate) + '%'}
-                  />
-                  <Fact
-                    label={
-                      ledger.unallocatedInterestPaidPaise > 0
-                        ? `Estimated next interest (${money(fromPaise(ledger.unallocatedInterestPaidPaise))} advance credit)`
-                        : 'Estimated next interest'
-                    }
-                    value={
-                      Number(l.balance.principal) > 0
-                        ? money(fromPaise(ledger.upcomingInterestEstimatePaise))
-                        : money(0)
-                    }
-                  />
-                  <Fact label="Current month" value={cm.label} />
-                </div>
-                <div className="loan-card-footer">
-                  <button
-                    type="button"
-                    className="button primary loan-open-btn"
-                    onClick={e => {
-                      e.stopPropagation();
-                      onSelectLoan(l.id);
-                    }}
-                  >
-                    Open loan details <ChevronRightIcon size={14} />
-                  </button>
+                  <span>
+                    {settled
+                      ? `Principal and interest cleared · #${l.id.slice(0, 8).toUpperCase()}`
+                      : ledger.unallocatedInterestPaidPaise > 0
+                      ? `Principal ${money(l.balance.principal)} · Advance credit ${money(fromPaise(ledger.unallocatedInterestPaidPaise))}`
+                      : `Principal remaining: ${money(l.balance.principal)} · ${l.monthly_rate}%/month`}
+                  </span>
                 </div>
               </article>
             );
           })}
+
           {!visibleLoans.length && (
             <section className="panel loan-empty-panel">
               <div className="panel-body">
@@ -6716,9 +7109,11 @@ function BorrowerLoansView({
                 ) : (
                   <>
                     <p className="empty" style={{marginBottom: 14}}>
-                      No active loans right now.
+                      {showingClosed
+                        ? 'No closed loans yet.'
+                        : 'No active loans right now.'}
                     </p>
-                    {closedLoans.length > 0 && (
+                    {!showingClosed && closedLoans.length > 0 && (
                       <button
                         type="button"
                         className="button primary"
@@ -6733,287 +7128,44 @@ function BorrowerLoansView({
             </section>
           )}
         </div>
-
-        {showingClosed && (
-          <section className="panel" style={{marginTop: 20}}>
-            <div className="panel-head">
-              <div>
-                <h2>Closed loan paid receipts</h2>
-                <small>
-                  {closedReceipts.length}{' '}
-                  {closedReceipts.length === 1 ? 'receipt' : 'receipts'} from closed loans
-                </small>
-              </div>
-            </div>
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Loan</th>
-                    <th>Receipt / Date</th>
-                    <th>Amount</th>
-                    <th>Interest cleared</th>
-                    <th>Capital reduced</th>
-                    <th>Method / Reference</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {closedReceipts.map(p => (
-                    <tr key={p.id}>
-                      <td>Loan #{p.loan_id.slice(0, 8).toUpperCase()}</td>
-                      <td>
-                        <strong>#{p.id.slice(0, 8).toUpperCase()}</strong>
-                        <small>{date(p.paid_on)}</small>
-                      </td>
-                      <td><strong>{money(p.amount)}</strong></td>
-                      <td>{money(p.interest_paid)}</td>
-                      <td>{money(p.principal_paid)}</td>
-                      <td>{p.method} · {p.reference || '—'}</td>
-                      <td>
-                        <div className="receipt-row-actions">
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => onReceipt(p)}
-                          >
-                            <ReceiptIcon size={13} /> View
-                          </button>
-                          <button
-                            type="button"
-                            className="button secondary small-btn"
-                            onClick={() => onDownloadReceipt(p)}
-                          >
-                            Download receipt
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!closedReceipts.length && (
-                <p className="empty">No paid receipts recorded on closed loans.</p>
-              )}
-            </div>
-          </section>
-        )}
       </>
     );
   }
 
   const loanPayments = getLoanPayments(activeLoan.id, payments);
+  const installmentMode = isInstallmentLoan(activeLoan);
+  const settled = isLoanClosed(activeLoan);
 
-  if (isInstallmentLoan(activeLoan)) {
-    const instLedger = allocateLoanInstallments(
-      activeLoan,
-      installments,
-      businessDateValue
-    );
-    const cm = instLedger.currentMonthStatus;
-    const monthText = monthLabel(cm.monthKey);
-    const statusTone =
-      instLedger.overdueCount > 0 || cm.state === 'overdue' || cm.label.includes('Overdue')
-        ? 'overdue'
-        : instLedger.dueTodayCount > 0 || cm.state === 'due_today' || cm.state === 'partial'
-        ? 'warm'
-        : isLoanClosed(activeLoan) || cm.state === 'paid'
-        ? 'paid'
-        : 'neutral';
-    const nextInst = instLedger.nextInstallment;
+  const instLedger = installmentMode
+    ? allocateLoanInstallments(activeLoan, installments, businessDateValue)
+    : null;
+  const interestLedger = !installmentMode
+    ? allocateLoanInterestCharges(activeLoan, charges, payments, businessDateValue)
+    : null;
 
-    const isFlat = isFlatInstallmentLoan(activeLoan);
-    const isMonthlyRateFlat = isMonthlyRateFlatInstallmentLoan(activeLoan);
-    const isSemi = isSemimonthlyInstallmentLoan(activeLoan);
-    const monthsCount = activeLoan.installment_months || instLedger.rows.length;
-    const totalInstCount =
-      instLedger.rows.length || getExpectedInstallmentCount(activeLoan) || monthsCount;
-    const totalRatePct = getInstallmentTotalRatePercent(activeLoan);
+  if (detailSubview === 'receipts') {
     return (
       <>
-        <div className="borrower-back-bar">
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => onSelectLoan(null)}
-          >
-            ← Back to loans
-          </button>
+        <div className="b-subhead">
+          <div className="b-subhead-top">
+            <button
+              type="button"
+              className="b-back-link"
+              onClick={() => setDetailSubview('detail')}
+            >
+              ← Back
+            </button>
+            <h1>Payment Receipts</h1>
+          </div>
+          <div className="b-subhead-meta">
+            <span>
+              Loan #{activeLoan.id.slice(0, 8).toUpperCase()} · {loanPayments.length}{' '}
+              {loanPayments.length === 1 ? 'receipt' : 'receipts'}
+            </span>
+          </div>
         </div>
 
-        <PageIntro
-          eyebrow={'LOAN #' + activeLoan.id.slice(0, 8).toUpperCase()}
-          title="Installment schedule & paid history."
-          subtitle={
-            isMonthlyRateFlat
-              ? `Disbursed on ${date(activeLoan.disbursed_on)} · ${totalInstCount} installments (${monthsCount} mo${isSemi ? ', every 15 days' : ''}) at ${activeLoan.monthly_rate}%/mo (${totalRatePct}% total)`
-              : isFlat
-              ? `Disbursed on ${date(activeLoan.disbursed_on)} · ${monthsCount} installments at ${activeLoan.monthly_rate}% total interest`
-              : `Disbursed on ${date(activeLoan.disbursed_on)} · ${monthsCount}x reducing EMI at ${activeLoan.monthly_rate}%/month`
-          }
-        />
-
-        <section className={'borrower-month-status-card status-' + statusTone}>
-          <div className="borrower-hero-top">
-            <span
-              className={
-                'borrower-charge-badge ' +
-                (instLedger.overdueCount > 0
-                  ? 'overdue'
-                  : instLedger.dueTodayCount > 0
-                  ? 'warm'
-                  : statusTone === 'paid'
-                  ? 'paid'
-                  : 'neutral')
-              }
-            >
-              {instLedger.overdueCount > 0
-                ? `${instLedger.overdueCount} overdue`
-                : cm.label}
-            </span>
-            <span className="borrower-hero-counter">
-              {instLedger.paidCount} of {instLedger.rows.length} paid · As of {date(businessDateValue)}
-            </span>
-          </div>
-
-          <div className="borrower-detail-metrics">
-            <div>
-              <small>Overdue installments</small>
-              <strong>
-                {instLedger.overdueCount > 0
-                  ? `${instLedger.overdueCount} (${money(fromPaise(instLedger.overduePaise))})`
-                  : '0'}
-              </strong>
-            </div>
-            <div>
-              <small>Next installment due</small>
-              <strong>
-                {nextInst
-                  ? money(fromPaise(nextInst.unpaidTotalPaise))
-                  : money(0)}
-              </strong>
-            </div>
-            <div>
-              <small>Upcoming interest ({monthText})</small>
-              <strong>
-                {money(fromPaise(instLedger.upcomingInterestEstimatePaise))}
-              </strong>
-            </div>
-            <div>
-              <small>Next due date</small>
-              <strong>
-                {nextInst ? date(nextInst.installment.due_on) : 'Settled'}
-              </strong>
-            </div>
-          </div>
-
-          <div className="loan-facts borrower-detail-facts">
-            <Fact label="Originally borrowed" value={money(activeLoan.original_principal)} />
-            <Fact label="Capital remaining" value={money(activeLoan.balance.principal)} />
-            <Fact label="Due unpaid interest" value={money(activeLoan.balance.interest)} />
-            <Fact
-              label="Total schedule remaining"
-              value={money(fromPaise(instLedger.maxPaymentPaise))}
-            />
-            <Fact label="First due date" value={date(activeLoan.first_due_on)} />
-            <Fact
-              label="Term"
-              value={
-                isMonthlyRateFlat
-                  ? `${monthsCount} months (${totalInstCount} ${isSemi ? 'every 15 days' : 'monthly'})`
-                  : `${activeLoan.installment_months || instLedger.rows.length} months`
-              }
-            />
-          </div>
-
-          <div className="borrower-allocation-note">
-            Payments go to the oldest unpaid installment first, covering interest before principal.
-          </div>
-        </section>
-
-        <section className="panel" style={{marginTop: 20}}>
-          <div className="panel-head">
-            <div>
-              <h2>Installment schedule</h2>
-              <small>
-                {instLedger.paidCount} paid · {instLedger.remainingCount} remaining
-              </small>
-            </div>
-          </div>
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Due date</th>
-                  <th>Principal</th>
-                  <th>Interest</th>
-                  <th>Total due</th>
-                  <th>Paid</th>
-                  <th>Remaining</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {instLedger.rows.map(row => {
-                  const rowReceipts = row.isPaid
-                    ? getInstallmentReceipts(
-                        activeLoan.id,
-                        row.installment.id,
-                        installmentAllocations,
-                        loanPayments
-                      )
-                    : [];
-                  return (
-                    <tr key={row.installment.id}>
-                      <td><strong>#{row.installment.installment_number}</strong></td>
-                      <td>{date(row.installment.due_on)}</td>
-                      <td>{money(fromPaise(row.principalDuePaise))}</td>
-                      <td>{money(fromPaise(row.interestDuePaise))}</td>
-                      <td><strong>{money(fromPaise(row.totalDuePaise))}</strong></td>
-                      <td>{money(fromPaise(row.totalPaidPaise))}</td>
-                      <td>{money(fromPaise(row.unpaidTotalPaise))}</td>
-                      <td>
-                        <div className="installment-status-cell">
-                          <span className={'borrower-charge-badge ' + chargeBadgeTone(row.status)}>
-                            {row.statusLabel}
-                          </span>
-                          {rowReceipts.map(p => (
-                            <button
-                              key={p.id}
-                              type="button"
-                              className="button secondary small-btn"
-                              onClick={() => onDownloadReceipt(p)}
-                              title={`Download receipt #${p.id.slice(0, 8).toUpperCase()} (${date(p.paid_on)})`}
-                            >
-                              {rowReceipts.length > 1
-                                ? `Download receipt #${p.id.slice(0, 8).toUpperCase()}`
-                                : 'Download receipt'}
-                            </button>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {!instLedger.rows.length && (
-              <p className="empty">No installment schedule rows found for this loan.</p>
-            )}
-          </div>
-        </section>
-
-        <section className="panel" style={{marginTop: 20}}>
-          <div className="panel-head">
-            <div>
-              <h2>Paid history</h2>
-              <small>
-                {loanPayments.length}{' '}
-                {loanPayments.length === 1 ? 'receipt' : 'receipts'} for this loan
-              </small>
-            </div>
-          </div>
+        <section className="panel">
           <div className="table-scroll">
             <table>
               <thead>
@@ -7022,7 +7174,7 @@ function BorrowerLoansView({
                   <th>Amount</th>
                   <th>Interest cleared</th>
                   <th>Capital reduced</th>
-                  <th>Installments / Reference</th>
+                  <th>Method / Reference</th>
                   <th></th>
                 </tr>
               </thead>
@@ -7080,258 +7232,617 @@ function BorrowerLoansView({
     );
   }
 
-  const ledger = allocateLoanInterestCharges(
-    activeLoan,
-    charges,
-    payments,
-    businessDateValue
-  );
-  const cm = ledger.currentMonthStatus;
-  const monthText = monthLabel(cm.monthKey);
-  const statusTone =
-    cm.state === 'overdue' || cm.label.includes('Overdue')
-      ? 'overdue'
-      : cm.state === 'due_today' ||
-        cm.state === 'partial' ||
-        cm.priorUnpaidPaise > 0
-      ? 'warm'
-      : cm.state === 'paid' || cm.state === 'settled'
-      ? 'paid'
-      : 'neutral';
+  if (detailSubview === 'schedule') {
+    if (installmentMode && instLedger) {
+      const totalInstCount =
+        instLedger.rows.length ||
+        getExpectedInstallmentCount(activeLoan) ||
+        Number(activeLoan.installment_months || 0);
+      return (
+        <>
+          <div className="b-subhead">
+            <div className="b-subhead-top">
+              <button
+                type="button"
+                className="b-back-link"
+                onClick={() => setDetailSubview('detail')}
+              >
+                ← Back
+              </button>
+              <h1>Details of Instalment</h1>
+            </div>
+            <div className="b-subhead-meta">
+              <span>
+                Instalment paid till date: {instLedger.paidCount}/{totalInstCount}
+              </span>
+              <button
+                type="button"
+                className="b-text-action"
+                onClick={() => setDetailSubview('receipts')}
+              >
+                Receipts ({loanPayments.length})
+              </button>
+            </div>
+          </div>
+
+          <div className="b-period-list">
+            {instLedger.rows.map(row => {
+              const rowReceipts = row.isPaid
+                ? getInstallmentReceipts(
+                    activeLoan.id,
+                    row.installment.id,
+                    installmentAllocations,
+                    loanPayments
+                  )
+                : [];
+              const badgeClass = chargeBadgeTone(row.status);
+              const delta = !row.isPaid
+                ? formatDueDeltaLabel(row.installment.due_on, businessDateValue)
+                : '';
+
+              return (
+                <article className="b-period-card" key={row.installment.id}>
+                  <div className="b-period-head">
+                    <div className="b-period-title-group">
+                      <strong>{formatOrdinal(row.installment.installment_number)} Instalment</strong>
+                      <span className={'b-period-badge is-' + badgeClass}>
+                        {badgeClass === 'paid' ? (
+                          <CheckIcon size={12} />
+                        ) : (
+                          <ClockIcon size={12} />
+                        )}
+                        {row.statusLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="b-dashed-rule" />
+
+                  <div className="b-period-rows">
+                    <div className="b-period-row">
+                      <span>Current Due Amount</span>
+                      <strong>
+                        {money(
+                          fromPaise(row.isPaid ? row.totalDuePaise : row.unpaidTotalPaise)
+                        )}
+                      </strong>
+                    </div>
+                    <div className="b-period-row is-subtle">
+                      <span>Principal + Interest</span>
+                      <span>
+                        {money(fromPaise(row.principalDuePaise))} +{' '}
+                        {money(fromPaise(row.interestDuePaise))}
+                      </span>
+                    </div>
+                    <div className="b-period-row">
+                      <span>Due On</span>
+                      <strong>
+                        {formatOrdinalDate(row.installment.due_on)}
+                        {delta ? ` (${delta})` : ''}
+                      </strong>
+                    </div>
+                    {!row.isPaid && row.totalPaidPaise > 0 && (
+                      <div className="b-period-row">
+                        <span>Paid so far</span>
+                        <strong>{money(fromPaise(row.totalPaidPaise))}</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  {row.isPaid && (
+                    <div className="b-period-foot is-mint">
+                      <div className="b-period-foot-text">
+                        <span className="b-foot-dot" aria-hidden="true">✓</span>
+                        <span>Paid {money(fromPaise(row.totalPaidPaise))}</span>
+                      </div>
+                      {rowReceipts.length > 0 && (
+                        <div className="b-period-foot-actions">
+                          {rowReceipts.map(p => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className="button secondary small-btn"
+                              onClick={() => onDownloadReceipt(p)}
+                            >
+                              {rowReceipts.length > 1
+                                ? `Download receipt #${p.id.slice(0, 8).toUpperCase()}`
+                                : 'Download receipt'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!row.isPaid && row.status === 'overdue' && (
+                    <div className="b-period-foot is-warn">
+                      <div className="b-period-foot-text">
+                        <span className="b-foot-dot" aria-hidden="true">!</span>
+                        <span>Overdue · {money(fromPaise(row.unpaidTotalPaise))} remaining</span>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            {!instLedger.rows.length && (
+              <section className="panel">
+                <div className="panel-body">
+                  <p className="empty">No installment schedule rows found for this loan.</p>
+                </div>
+              </section>
+            )}
+          </div>
+        </>
+      );
+    }
+
+    if (interestLedger) {
+      const cm = interestLedger.currentMonthStatus;
+      const totalPosted = interestLedger.rowsChronological.length;
+      const indexByChargeId = new Map(
+        interestLedger.rowsChronological.map((r, i) => [r.charge.id, i + 1])
+      );
+      const showUpcomingForecastCard =
+        Number(activeLoan.balance.principal) > 0 &&
+        !cm.hasPostedCharge &&
+        Boolean(activeLoan.next_due_on);
+
+      return (
+        <>
+          <div className="b-subhead">
+            <div className="b-subhead-top">
+              <button
+                type="button"
+                className="b-back-link"
+                onClick={() => setDetailSubview('detail')}
+              >
+                ← Back
+              </button>
+              <h1>Details of Monthly Interest</h1>
+            </div>
+            <div className="b-subhead-meta">
+              <span>
+                Months posted: {totalPosted} · Principal remaining:{' '}
+                {money(activeLoan.balance.principal)}
+              </span>
+              <button
+                type="button"
+                className="b-text-action"
+                onClick={() => setDetailSubview('receipts')}
+              >
+                Receipts ({loanPayments.length})
+              </button>
+            </div>
+          </div>
+
+          <div className="b-period-list">
+            {showUpcomingForecastCard && (
+              <article className="b-period-card">
+                <div className="b-period-head">
+                  <div className="b-period-title-group">
+                    <strong>Next Cycle · {monthLabel(activeLoan.next_due_on.slice(0, 7))}</strong>
+                    <span className="b-period-badge is-neutral">
+                      <ClockIcon size={12} /> Upcoming
+                    </span>
+                  </div>
+                </div>
+
+                <div className="b-dashed-rule" />
+
+                <div className="b-period-rows">
+                  <div className="b-period-row">
+                    <span>Estimated Interest</span>
+                    <strong>{money(fromPaise(interestLedger.upcomingInterestEstimatePaise))}</strong>
+                  </div>
+                  <div className="b-period-row is-subtle">
+                    <span>Principal Basis ({activeLoan.monthly_rate}%/mo)</span>
+                    <span>{money(activeLoan.balance.principal)}</span>
+                  </div>
+                  <div className="b-period-row">
+                    <span>Due On</span>
+                    <strong>
+                      {formatOrdinalDate(activeLoan.next_due_on)}
+                      {formatDueDeltaLabel(activeLoan.next_due_on, businessDateValue)
+                        ? ` (${formatDueDeltaLabel(activeLoan.next_due_on, businessDateValue)})`
+                        : ''}
+                    </strong>
+                  </div>
+                </div>
+
+                {interestLedger.unallocatedInterestPaidPaise > 0 && (
+                  <div className="b-period-foot is-mint">
+                    <div className="b-period-foot-text">
+                      <span className="b-foot-dot" aria-hidden="true">✓</span>
+                      <span>
+                        Advance interest credit applied:{' '}
+                        {money(fromPaise(interestLedger.unallocatedInterestPaidPaise))}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </article>
+            )}
+
+            {interestLedger.rowsNewestFirst.map(row => {
+              const monthNum = indexByChargeId.get(row.charge.id) || 1;
+              const badgeClass = chargeBadgeTone(row.status);
+              const delta = !row.isPaid
+                ? formatDueDeltaLabel(row.charge.due_on, businessDateValue)
+                : '';
+
+              return (
+                <article className="b-period-card" key={row.charge.id}>
+                  <div className="b-period-head">
+                    <div className="b-period-title-group">
+                      <strong>
+                        {formatOrdinal(monthNum)} Month · {monthLabel(row.charge.due_on.slice(0, 7))}
+                      </strong>
+                      <span className={'b-period-badge is-' + badgeClass}>
+                        {row.isPaid ? <CheckIcon size={12} /> : <ClockIcon size={12} />}
+                        {row.statusLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="b-dashed-rule" />
+
+                  <div className="b-period-rows">
+                    <div className="b-period-row">
+                      <span>{row.isPaid ? 'Posted Interest' : 'Unpaid Due Amount'}</span>
+                      <strong>
+                        {money(fromPaise(row.isPaid ? row.amountPaise : row.unpaidPaise))}
+                      </strong>
+                    </div>
+                    <div className="b-period-row is-subtle">
+                      <span>Principal Basis ({row.charge.rate}%)</span>
+                      <span>{money(row.charge.principal_basis)}</span>
+                    </div>
+                    <div className="b-period-row">
+                      <span>Due On</span>
+                      <strong>
+                        {formatOrdinalDate(row.charge.due_on)}
+                        {delta ? ` (${delta})` : ''}
+                      </strong>
+                    </div>
+                    {!row.isPaid && row.paidPaise > 0 && (
+                      <div className="b-period-row">
+                        <span>Cleared so far</span>
+                        <strong>{money(fromPaise(row.paidPaise))}</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  {row.isPaid ? (
+                    <div className="b-period-foot is-mint">
+                      <div className="b-period-foot-text">
+                        <span className="b-foot-dot" aria-hidden="true">✓</span>
+                        <span>Cleared {money(fromPaise(row.paidPaise))}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="b-period-foot is-warn">
+                      <div className="b-period-foot-text">
+                        <span className="b-foot-dot" aria-hidden="true">!</span>
+                        <span>Remaining due: {money(fromPaise(row.unpaidPaise))}</span>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+
+            {!showUpcomingForecastCard && !interestLedger.rowsNewestFirst.length && (
+              <section className="panel">
+                <div className="panel-body">
+                  <p className="empty">No monthly interest charges have been posted for this loan yet.</p>
+                </div>
+              </section>
+            )}
+          </div>
+        </>
+      );
+    }
+  }
+
+  // Detail overview (Screenshot 2) for both Installment and Monthly Interest loans
+  if (installmentMode && instLedger) {
+    const isSemi = isSemimonthlyInstallmentLoan(activeLoan);
+    const monthsCount = activeLoan.installment_months || instLedger.rows.length;
+    const totalInstCount =
+      instLedger.rows.length || getExpectedInstallmentCount(activeLoan) || monthsCount;
+    const nextInst = instLedger.nextInstallment;
+    const balanceDisplayPaise = settled
+      ? 0
+      : instLedger.maxPaymentPaise || toPaise(activeLoan.balance.total);
+    const currentDuePaise =
+      instLedger.overduePaise + instLedger.dueTodayPaise > 0
+        ? instLedger.overduePaise + instLedger.dueTodayPaise
+        : nextInst?.unpaidTotalPaise || 0;
+    const stripTone = settled
+      ? 'is-paid'
+      : instLedger.overdueCount > 0
+      ? 'is-overdue'
+      : 'is-upcoming';
+    const stripLabel = settled
+      ? 'Loan settled'
+      : instLedger.overdueCount > 0
+      ? `${instLedger.overdueCount} overdue (${money(fromPaise(instLedger.overduePaise))})`
+      : nextInst
+      ? `Upcoming on ${date(nextInst.installment.due_on)}`
+      : 'Active schedule';
+
+    return (
+      <>
+        <div className="b-subhead">
+          <div className="b-subhead-top">
+            <button
+              type="button"
+              className="b-back-link"
+              onClick={() => onSelectLoan(null)}
+            >
+              ← Back to loans
+            </button>
+          </div>
+        </div>
+
+        <section className="b-detail-hero">
+          <div className={'b-loan-strip ' + stripTone}>
+            {settled ? <CheckIcon size={14} /> : <ClockIcon size={14} />}
+            <span>{stripLabel}</span>
+          </div>
+
+          <div className="b-detail-hero-body">
+            <div className="b-hero-center">
+              <span className="b-hero-icon" aria-hidden="true">₹</span>
+              <span className="b-kv-label">
+                Total Balance
+                <button
+                  type="button"
+                  className="b-info-btn"
+                  title="Remaining scheduled balance across all unpaid instalments"
+                  aria-label="Total balance explanation"
+                  onClick={() =>
+                    setInfoNote(prev => (prev === 'hero' ? '' : 'hero'))
+                  }
+                >
+                  <InfoIcon size={13} />
+                </button>
+              </span>
+              <strong className="b-hero-amount">{money(fromPaise(balanceDisplayPaise))}</strong>
+              <span className={'b-hero-pill ' + (settled ? 'is-mint' : 'is-warn')}>
+                <span className="b-foot-dot" aria-hidden="true">
+                  {settled ? '✓' : '!'}
+                </span>
+                {settled
+                  ? `All ${totalInstCount} instalments paid`
+                  : `${instLedger.paidCount} of ${totalInstCount} instalments paid`}
+              </span>
+              {infoNote === 'hero' && (
+                <p className="b-inline-hint" style={{marginTop: 8}}>
+                  {isSemi
+                    ? `${totalInstCount}x 15-day instalments (${monthsCount} mo)`
+                    : `${totalInstCount}x monthly instalments`}{' '}
+                  at {activeLoan.monthly_rate}%/mo · Disbursed {date(activeLoan.disbursed_on)}
+                </p>
+              )}
+            </div>
+
+            <div className="b-dashed-rule" />
+
+            <div className="b-kv-list">
+              <div className="b-kv-row">
+                <span>Loan Amount</span>
+                <strong>{money(activeLoan.original_principal)}</strong>
+              </div>
+              <div className="b-kv-row">
+                <span>Current Due Amount</span>
+                <strong>{money(fromPaise(currentDuePaise))}</strong>
+              </div>
+              <div className="b-kv-row">
+                <span>Pending Instalments</span>
+                <strong>
+                  {instLedger.remainingCount} of {totalInstCount}
+                </strong>
+              </div>
+              <div className="b-kv-row">
+                <span>Disbursed On</span>
+                <strong>{date(activeLoan.disbursed_on)}</strong>
+              </div>
+              <div className="b-kv-row">
+                <span>Loan ID</span>
+                <strong className="b-id-cell">
+                  #{activeLoan.id.slice(0, 8).toUpperCase()}
+                  <CopyButton text={activeLoan.id} label="ID" />
+                </strong>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="b-nav-rows">
+          <button
+            type="button"
+            className="b-nav-row"
+            onClick={() => setDetailSubview('schedule')}
+          >
+            <div>
+              <strong>View Instalment Details</strong>
+              <small>
+                {instLedger.paidCount} paid · {instLedger.remainingCount} remaining
+              </small>
+            </div>
+            <ChevronRightIcon size={18} />
+          </button>
+
+          <button
+            type="button"
+            className="b-nav-row"
+            onClick={() => setDetailSubview('receipts')}
+          >
+            <div>
+              <strong>Payment Receipts &amp; History</strong>
+              <small>
+                {loanPayments.length} {loanPayments.length === 1 ? 'receipt' : 'receipts'} available
+              </small>
+            </div>
+            <ChevronRightIcon size={18} />
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  // Monthly interest loan detail view (Screenshot 2)
+  const cm = interestLedger!.currentMonthStatus;
+  const hasOverdue =
+    cm.state === 'overdue' || cm.label.includes('Overdue') || cm.priorUnpaidPaise > 0;
+  const currentDuePaise =
+    Number(activeLoan.balance.interest) > 0
+      ? toPaise(activeLoan.balance.interest)
+      : Number(activeLoan.balance.principal) > 0
+      ? interestLedger!.upcomingInterestEstimatePaise
+      : 0;
+  const stripTone = settled
+    ? 'is-paid'
+    : hasOverdue
+    ? 'is-overdue'
+    : cm.hasPostedCharge && cm.state === 'paid'
+    ? 'is-paid'
+    : 'is-upcoming';
+  const stripLabel = settled
+    ? 'Loan settled'
+    : hasOverdue
+    ? `${cm.label}${cm.dueOn ? ` · ${date(cm.dueOn)}` : ''}`
+    : cm.hasPostedCharge && cm.state === 'paid'
+    ? `Current month paid${activeLoan.next_due_on ? ` · Next ${date(activeLoan.next_due_on)}` : ''}`
+    : `Upcoming on ${date(cm.dueOn || activeLoan.next_due_on)}`;
 
   return (
     <>
-      <div className="borrower-back-bar">
-        <button
-          type="button"
-          className="button secondary"
-          onClick={() => onSelectLoan(null)}
-        >
-          ← Back to loans
-        </button>
+      <div className="b-subhead">
+        <div className="b-subhead-top">
+          <button
+            type="button"
+            className="b-back-link"
+            onClick={() => onSelectLoan(null)}
+          >
+            ← Back to loans
+          </button>
+        </div>
       </div>
 
-      <PageIntro
-        eyebrow={'LOAN #' + activeLoan.id.slice(0, 8).toUpperCase()}
-        title="Current-month interest & paid history."
-        subtitle={`Disbursed on ${date(activeLoan.disbursed_on)} · Rate ${activeLoan.monthly_rate}% monthly simple interest`}
-      />
-
-      <section className={'borrower-month-status-card status-' + statusTone}>
-        <div className="borrower-hero-top">
-          <span
-            className={
-              'borrower-charge-badge ' +
-              chargeBadgeTone(
-                cm.state === 'partial' && cm.label.includes('Overdue')
-                  ? 'partial_overdue'
-                  : cm.state
-              )
-            }
-          >
-            {cm.label}
-          </span>
-          <span className="borrower-hero-counter">
-            {monthText} · As of {date(businessDateValue)}
-          </span>
+      <section className="b-detail-hero">
+        <div className={'b-loan-strip ' + stripTone}>
+          {stripTone === 'is-paid' ? <CheckIcon size={14} /> : <ClockIcon size={14} />}
+          <span>{stripLabel}</span>
         </div>
 
-        <div className="borrower-detail-metrics">
-          {cm.hasPostedCharge ? (
-            <>
-              <div>
-                <small>Posted interest ({monthText})</small>
-                <strong>{money(fromPaise(cm.postedPaise))}</strong>
-              </div>
-              <div>
-                <small>Cleared by payments</small>
-                <strong>{money(fromPaise(cm.paidPaise))}</strong>
-              </div>
-              <div>
-                <small>Unpaid this month</small>
-                <strong>{money(fromPaise(cm.unpaidPaise))}</strong>
-              </div>
-              <div>
-                <small>Due date</small>
-                <strong>{cm.dueOn ? date(cm.dueOn) : '—'}</strong>
-              </div>
-            </>
-          ) : cm.state === 'settled' ? (
-            <>
-              <div>
-                <small>Posted interest ({monthText})</small>
-                <strong>{money(0)}</strong>
-              </div>
-              <div>
-                <small>Remaining principal</small>
-                <strong>{money(0)}</strong>
-              </div>
-              <div>
-                <small>Upcoming estimate</small>
-                <strong>{money(0)}</strong>
-              </div>
-              <div>
-                <small>Status</small>
-                <strong>Settled</strong>
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <small>Upcoming interest estimate ({monthText})</small>
-                <strong>{money(fromPaise(ledger.upcomingInterestEstimatePaise))}</strong>
-              </div>
-              <div>
-                <small>Posting status</small>
-                <strong>Pre-posting (not yet posted)</strong>
-              </div>
-              <div>
-                <small>Next posting date</small>
-                <strong>{cm.dueOn ? date(cm.dueOn) : '—'}</strong>
-              </div>
-              <div>
-                <small>Posted unpaid interest</small>
-                <strong>{money(activeLoan.balance.interest)}</strong>
-              </div>
-            </>
+        <div className="b-detail-hero-body">
+          <div className="b-hero-center">
+            <span className="b-hero-icon" aria-hidden="true">₹</span>
+            <span className="b-kv-label">
+              Total Outstanding
+              <button
+                type="button"
+                className="b-info-btn"
+                title="Remaining principal plus posted unpaid interest"
+                aria-label="Total outstanding explanation"
+                onClick={() =>
+                  setInfoNote(prev => (prev === 'hero' ? '' : 'hero'))
+                }
+              >
+                <InfoIcon size={13} />
+              </button>
+            </span>
+            <strong className="b-hero-amount">{money(activeLoan.balance.total)}</strong>
+            <span className={'b-hero-pill ' + (settled ? 'is-mint' : 'is-warn')}>
+              <span className="b-foot-dot" aria-hidden="true">
+                {settled ? '✓' : '!'}
+              </span>
+              {settled
+                ? 'Settled in full'
+                : `${activeLoan.monthly_rate}% monthly · ${cm.label}`}
+            </span>
+            {infoNote === 'hero' && (
+              <p className="b-inline-hint" style={{marginTop: 8}}>
+                Interest accrues monthly on remaining principal ({money(activeLoan.balance.principal)}). Disbursed {date(activeLoan.disbursed_on)}.
+              </p>
+            )}
+          </div>
+
+          <div className="b-dashed-rule" />
+
+          <div className="b-kv-list">
+            <div className="b-kv-row">
+              <span>Loan Amount</span>
+              <strong>{money(activeLoan.original_principal)}</strong>
+            </div>
+            <div className="b-kv-row">
+              <span>{Number(activeLoan.balance.interest) > 0 ? 'Posted Unpaid Due' : 'Next Interest Due'}</span>
+              <strong>{money(fromPaise(currentDuePaise))}</strong>
+            </div>
+            <div className="b-kv-row">
+              <span>Principal Remaining</span>
+              <strong>{money(activeLoan.balance.principal)}</strong>
+            </div>
+            <div className="b-kv-row">
+              <span>Next Interest Date</span>
+              <strong>
+                {Number(activeLoan.balance.principal) > 0
+                  ? date(activeLoan.next_due_on)
+                  : 'Settled'}
+              </strong>
+            </div>
+            <div className="b-kv-row">
+              <span>Loan ID</span>
+              <strong className="b-id-cell">
+                #{activeLoan.id.slice(0, 8).toUpperCase()}
+                <CopyButton text={activeLoan.id} label="ID" />
+              </strong>
+            </div>
+          </div>
+
+          {cm.priorUnpaidPaise > 0 && (
+            <p className="borrower-prior-warning" style={{marginTop: 14, marginBottom: 0}}>
+              Prior-month unpaid posted interest: {money(fromPaise(cm.priorUnpaidPaise))}. Recorded interest payments apply oldest-first.
+            </p>
           )}
-        </div>
-
-        {cm.priorUnpaidPaise > 0 && (
-          <p className="borrower-prior-warning">
-            Prior-month unpaid posted interest: {money(fromPaise(cm.priorUnpaidPaise))}. Recorded interest payments apply oldest-first before clearing current-month charges.
-          </p>
-        )}
-
-        <div className="loan-facts borrower-detail-facts">
-          <Fact label="Originally borrowed" value={money(activeLoan.original_principal)} />
-          <Fact label="Capital remaining" value={money(activeLoan.balance.principal)} />
-          <Fact label="Posted unpaid interest" value={money(activeLoan.balance.interest)} />
-          <Fact label="Total outstanding" value={money(activeLoan.balance.total)} />
-          <Fact label="First interest due" value={date(activeLoan.first_due_on)} />
-          <Fact
-            label="Next interest due"
-            value={
-              Number(activeLoan.balance.principal) > 0
-                ? date(activeLoan.next_due_on)
-                : 'No further charges'
-            }
-          />
-        </div>
-
-        <div className="borrower-allocation-note">
-          Interest accrues monthly on the remaining principal. Payments cover posted interest first.
         </div>
       </section>
 
-      <section className="panel" style={{marginTop: 20}}>
-        <div className="panel-head">
+      <div className="b-nav-rows">
+        <button
+          type="button"
+          className="b-nav-row"
+          onClick={() => setDetailSubview('schedule')}
+        >
           <div>
-            <h2>Posted monthly interest charges</h2>
+            <strong>View Monthly Interest Details</strong>
             <small>
-              {ledger.rowsNewestFirst.length}{' '}
-              {ledger.rowsNewestFirst.length === 1 ? 'charge' : 'charges'} posted
+              {interestLedger!.rowsNewestFirst.length} posted ·{' '}
+              {Number(activeLoan.balance.principal) > 0
+                ? `Next ${date(activeLoan.next_due_on)}`
+                : 'Settled'}
             </small>
           </div>
-        </div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Due date</th>
-                <th>Principal basis</th>
-                <th>Rate</th>
-                <th>Posted</th>
-                <th>Cleared</th>
-                <th>Unpaid</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ledger.rowsNewestFirst.map(row => (
-                <tr key={row.charge.id}>
-                  <td>{date(row.charge.due_on)}</td>
-                  <td>{money(row.charge.principal_basis)}</td>
-                  <td>{row.charge.rate}%</td>
-                  <td><strong>{money(fromPaise(row.amountPaise))}</strong></td>
-                  <td>{money(fromPaise(row.paidPaise))}</td>
-                  <td>{money(fromPaise(row.unpaidPaise))}</td>
-                  <td>
-                    <span className={'borrower-charge-badge ' + chargeBadgeTone(row.status)}>
-                      {row.statusLabel}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!ledger.rowsNewestFirst.length && (
-            <p className="empty">No monthly interest charges have been posted for this loan yet.</p>
-          )}
-        </div>
-      </section>
+          <ChevronRightIcon size={18} />
+        </button>
 
-      <section className="panel" style={{marginTop: 20}}>
-        <div className="panel-head">
+        <button
+          type="button"
+          className="b-nav-row"
+          onClick={() => setDetailSubview('receipts')}
+        >
           <div>
-            <h2>Paid history</h2>
+            <strong>Payment Receipts &amp; History</strong>
             <small>
-              {loanPayments.length}{' '}
-              {loanPayments.length === 1 ? 'receipt' : 'receipts'} for this loan
+              {loanPayments.length} {loanPayments.length === 1 ? 'receipt' : 'receipts'} available
             </small>
           </div>
-        </div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Receipt / Date</th>
-                <th>Amount</th>
-                <th>Interest cleared</th>
-                <th>Capital reduced</th>
-                <th>Method / Reference</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {loanPayments.map(p => (
-                <tr key={p.id}>
-                  <td>
-                    <strong>#{p.id.slice(0, 8).toUpperCase()}</strong>
-                    <small>{date(p.paid_on)}</small>
-                    <CopyButton text={p.id} label="ID" />
-                  </td>
-                  <td><strong>{money(p.amount)}</strong></td>
-                  <td>{money(p.interest_paid)}</td>
-                  <td>{money(p.principal_paid)}</td>
-                  <td>{p.method} · {p.reference || '—'}</td>
-                  <td>
-                    <div className="receipt-row-actions">
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => onReceipt(p)}
-                      >
-                        <ReceiptIcon size={13} /> View
-                      </button>
-                      <button
-                        type="button"
-                        className="button secondary small-btn"
-                        onClick={() => onDownloadReceipt(p)}
-                      >
-                        Download receipt
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!loanPayments.length && (
-            <p className="empty">No payments recorded for this loan yet.</p>
-          )}
-        </div>
-      </section>
+          <ChevronRightIcon size={18} />
+        </button>
+      </div>
     </>
   );
 }
@@ -7345,7 +7856,9 @@ function BorrowerProfileView({
   onSelectThread,
   onReload,
   notify,
-  onAskQuestion
+  onAskQuestion,
+  profilePhotoUrl,
+  onPhotoUploaded
 }: {
   borrower?: Client;
   queries: Question[];
@@ -7356,176 +7869,346 @@ function BorrowerProfileView({
   onReload: () => Promise<void>;
   notify: (msg: string) => void;
   onAskQuestion: () => void;
+  profilePhotoUrl: string;
+  onPhotoUploaded: (blobUrl?: string) => void;
 }) {
+  type ProfileSection = 'bank' | 'autopay' | 'photo' | 'document' | 'account' | 'support' | 'about' | null;
+  const [openSection, setOpenSection] = useState<ProfileSection>(null);
+  const [viewingPhoto, setViewingPhoto] = useState(false);
+
+  useEffect(() => {
+    if (!viewingPhoto) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setViewingPhoto(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewingPhoto]);
+
+  const toggleSection = (section: Exclude<ProfileSection, null>) =>
+    setOpenSection(prev => (prev === section ? null : section));
+
   return (
-    <>
-      <PageIntro
-        eyebrow="BORROWER PROFILE & MESSAGES"
-        title="Profile & communications."
-        actions={
+    <div className="bp-shell">
+      <section className="bp-hero-card">
+        {profilePhotoUrl ? (
           <button
             type="button"
-            className="button primary"
-            onClick={onAskQuestion}
+            className="bp-avatar-ring is-clickable"
+            onClick={() => setViewingPhoto(true)}
+            aria-label="View profile photo"
+            title="Tap to view profile photo"
           >
-            <PlusIcon size={14} /> Ask a question
+            <img
+              src={profilePhotoUrl}
+              alt={borrower?.name ? `${borrower.name} profile photo` : 'Profile photo'}
+            />
           </button>
-        }
-      />
+        ) : (
+          <span className="bp-avatar-ring" aria-hidden="true">
+            {avatarInitial(borrower?.name, 'C')}
+          </span>
+        )}
+        <h2>{borrower?.name || 'Borrower'}</h2>
+        <p className="bp-hero-sub">
+          {borrower?.phone ? borrower.phone : 'Phone not provided'}
+        </p>
+        <p className="bp-hero-id">
+          ID: {borrower?.customer_code || '—'}
+          {borrower?.customer_code && (
+            <CopyButton text={borrower.customer_code} label="ID" />
+          )}
+        </p>
+      </section>
 
-      <section className="panel borrower-profile-card">
-        <div className="borrower-profile-header">
-          <div className="borrower-profile-identity">
-            <span className="avatar gold-avatar">
-              {avatarInitial(borrower?.name, 'C')}
-            </span>
-            <div>
-              <h3>{borrower?.name || 'Borrower'}</h3>
-              <div className="client-detail-chips">
-                <span className="pill account-code">
-                  ID: {borrower?.customer_code || '—'}
-                </span>
-                {borrower?.customer_code && (
-                  <CopyButton text={borrower.customer_code} label="ID" />
-                )}
-                {borrower?.phone && (
-                  <>
-                    <a
-                      href={'tel:' + borrower.phone}
-                      className="pill phone-link"
-                      title="Call primary phone"
-                    >
-                      <PhoneIcon size={12} /> {borrower.phone}
-                    </a>
-                    <CopyButton text={borrower.phone} label="Phone" />
-                  </>
-                )}
-                {borrower?.alternate_phone && (
-                  <>
-                    <a
-                      href={'tel:' + borrower.alternate_phone}
-                      className="pill phone-link"
-                      title="Call alternate phone"
-                    >
-                      <PhoneIcon size={12} /> Alt: {borrower.alternate_phone}
-                    </a>
-                    <CopyButton text={borrower.alternate_phone} label="Alt phone" />
-                  </>
-                )}
-                <span className={'badge ' + (borrower?.active ? '' : 'warm')}>
-                  {borrower?.active ? 'Active' : 'Disabled'}
-                </span>
+      {viewingPhoto && profilePhotoUrl && (
+        <div
+          className="bp-photo-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profile photo preview"
+          onClick={() => setViewingPhoto(false)}
+        >
+          <div className="bp-photo-lightbox-card" onClick={e => e.stopPropagation()}>
+            <div className="bp-photo-lightbox-head">
+              <strong>{borrower?.name || 'Profile Photo'}</strong>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close photo preview"
+                onClick={() => setViewingPhoto(false)}
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <img
+              src={profilePhotoUrl}
+              alt={borrower?.name ? `${borrower.name} profile photo` : 'Profile photo'}
+            />
+            <div className="bp-photo-lightbox-actions">
+              <a
+                href={profilePhotoUrl}
+                download={`profile-photo-${borrower?.customer_code || 'client'}.jpg`}
+                className="button secondary small"
+              >
+                <DownloadIcon size={14} /> Download
+              </a>
+              <button
+                type="button"
+                className="button primary small"
+                onClick={() => setViewingPhoto(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="bp-menu-group">
+        <button
+          type="button"
+          className="bp-menu-row"
+          aria-expanded={openSection === 'bank'}
+          onClick={() => toggleSection('bank')}
+        >
+          <span className="bp-row-icon"><BankIcon size={17} /></span>
+          <span className="bp-row-text">
+            <strong>Bank Accounts</strong>
+            <small>Not available</small>
+          </span>
+          <span className="bp-status-chip">Not available</span>
+          <ChevronRightIcon size={17} className={openSection === 'bank' ? 'bp-chevron is-open' : 'bp-chevron'} />
+        </button>
+        {openSection === 'bank' && (
+          <div className="bp-drawer">
+            <p className="bp-unavailable-note">
+              Bank Accounts is not available right now.
+            </p>
+          </div>
+        )}
+      </div>
+
+      <h3 className="bp-group-title">Settings</h3>
+      <div className="bp-menu-group">
+        <button
+          type="button"
+          className="bp-menu-row"
+          aria-expanded={openSection === 'autopay'}
+          onClick={() => toggleSection('autopay')}
+        >
+          <span className="bp-row-icon"><RefreshIcon size={16} /></span>
+          <span className="bp-row-text">
+            <strong>Setup Autopay</strong>
+            <small>Hassle free auto repayments</small>
+          </span>
+          <span className="bp-status-chip">Not available</span>
+          <ChevronRightIcon size={17} className={openSection === 'autopay' ? 'bp-chevron is-open' : 'bp-chevron'} />
+        </button>
+        {openSection === 'autopay' && (
+          <div className="bp-drawer">
+            <p className="bp-unavailable-note">
+              Setup Autopay is not available right now.
+            </p>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="bp-menu-row"
+          aria-expanded={openSection === 'photo'}
+          onClick={() => toggleSection('photo')}
+        >
+          <span className="bp-row-icon"><UserIcon size={16} /></span>
+          <span className="bp-row-text">
+            <strong>Profile Photo</strong>
+            <small>Upload JPEG or PNG photo</small>
+          </span>
+          <ChevronRightIcon size={17} className={openSection === 'photo' ? 'bp-chevron is-open' : 'bp-chevron'} />
+        </button>
+        {openSection === 'photo' && (
+          <div className="bp-drawer">
+            <p className="muted">Profile photo uploads are awaiting Google Drive setup.</p>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="bp-menu-row"
+          aria-expanded={openSection === 'document'}
+          onClick={() => toggleSection('document')}
+        >
+          <span className="bp-row-icon"><ReportsIcon size={16} /></span>
+          <span className="bp-row-text">
+            <strong>Documents</strong>
+            <small>Upload PDF, JPEG, or PNG document</small>
+          </span>
+          <ChevronRightIcon size={17} className={openSection === 'document' ? 'bp-chevron is-open' : 'bp-chevron'} />
+        </button>
+        {openSection === 'document' && (
+          <div className="bp-drawer">
+            <p className="muted">Document uploads are awaiting Google Drive setup.</p>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="bp-menu-row"
+          aria-expanded={openSection === 'account'}
+          onClick={() => toggleSection('account')}
+        >
+          <span className="bp-row-icon"><PhoneIcon size={16} /></span>
+          <span className="bp-row-text">
+            <strong>Contact &amp; Account Details</strong>
+            <small>Phone numbers, address &amp; account status</small>
+          </span>
+          <ChevronRightIcon size={17} className={openSection === 'account' ? 'bp-chevron is-open' : 'bp-chevron'} />
+        </button>
+        {openSection === 'account' && (
+          <div className="bp-drawer">
+            <div className="borrower-profile-grid" style={{padding: 0}}>
+              <div className="borrower-profile-field">
+                <small>Full Name</small>
+                <strong>{borrower?.name || '—'}</strong>
+              </div>
+              <div className="borrower-profile-field">
+                <small>Customer Account ID</small>
+                <strong>{borrower?.customer_code || '—'}</strong>
+              </div>
+              <div className="borrower-profile-field">
+                <small>Primary Phone Number</small>
+                <strong>{borrower?.phone || 'Not provided'}</strong>
+              </div>
+              <div className="borrower-profile-field">
+                <small>Alternate Phone Number</small>
+                <strong>{borrower?.alternate_phone || 'Not provided'}</strong>
+              </div>
+              <div className="borrower-profile-field">
+                <small>Occupation / Work</small>
+                <strong>{borrower?.work || 'Not specified'}</strong>
+              </div>
+              <div className="borrower-profile-field">
+                <small>Account Status</small>
+                <strong style={{color: '#10b981'}}>
+                  {borrower?.active === false ? 'Inactive' : 'Active & Verified'}
+                </strong>
+              </div>
+              <div className="borrower-profile-field">
+                <small>Registered Address</small>
+                <strong>{borrower?.address || 'Not specified'}</strong>
+              </div>
+              <div className="borrower-profile-field">
+                <small>Account Created</small>
+                <strong>{borrower?.created_at ? date(borrower.created_at) : '—'}</strong>
               </div>
             </div>
-          </div>
-        </div>
 
-        <div className="borrower-profile-grid">
-          <div className="borrower-profile-field">
-            <small>Full Name</small>
-            <strong>{borrower?.name || '—'}</strong>
+            {borrower && (
+              <div className="borrower-contact-edit">
+                <div className="borrower-contact-edit-head">
+                  <h4>Update contact phone numbers</h4>
+                  <p className="fine">
+                    Keep a primary mobile number and an optional backup number on file for account reminders.
+                  </p>
+                </div>
+                <ClientContactForm
+                  phone={borrower.phone || ''}
+                  alternatePhone={borrower.alternate_phone || ''}
+                  onSaved={async () => {
+                    await onReload();
+                    broadcastWorkspaceChange();
+                    notify('Phone numbers saved.');
+                  }}
+                />
+              </div>
+            )}
           </div>
-          <div className="borrower-profile-field">
-            <small>Customer Account ID</small>
-            <strong>{borrower?.customer_code || '—'}</strong>
-          </div>
-          <div className="borrower-profile-field">
-            <small>Primary Phone Number</small>
-            <strong>{borrower?.phone || 'Not provided'}</strong>
-          </div>
-          <div className="borrower-profile-field">
-            <small>Alternate Phone Number</small>
-            <strong>{borrower?.alternate_phone || 'Not provided'}</strong>
-          </div>
-          <div className="borrower-profile-field">
-            <small>Occupation / Work</small>
-            <strong>{borrower?.work || 'Not specified'}</strong>
-          </div>
-          <div className="borrower-profile-field">
-            <small>Account Status</small>
-            <strong style={{color: '#34d399'}}>Active & Verified</strong>
-          </div>
-          <div className="borrower-profile-field">
-            <small>Registered Address</small>
-            <strong>{borrower?.address || 'Not specified'}</strong>
-          </div>
-          <div className="borrower-profile-field">
-            <small>Account Created</small>
-            <strong>{borrower?.created_at ? date(borrower.created_at) : '—'}</strong>
-          </div>
-        </div>
+        )}
+      </div>
 
-        {borrower && (
-          <div className="borrower-contact-edit">
-            <div className="borrower-contact-edit-head">
-              <h4>Update contact phone numbers</h4>
-              <p className="fine">
-                Keep a primary mobile number and an optional backup number on file for account reminders.
-              </p>
+      <h3 className="bp-group-title">Support</h3>
+      <div className="bp-menu-group">
+        <button
+          type="button"
+          className="bp-menu-row"
+          aria-expanded={openSection === 'support'}
+          onClick={() => toggleSection('support')}
+        >
+          <span className="bp-row-icon"><HelpCircleIcon size={17} /></span>
+          <span className="bp-row-text">
+            <strong>Help &amp; Feedback</strong>
+            <small>
+              {queries.length
+                ? `${queries.length} inquiry ${queries.length === 1 ? 'thread' : 'threads'}`
+                : 'Inquiries & direct messages'}
+            </small>
+          </span>
+          <ChevronRightIcon size={17} className={openSection === 'support' ? 'bp-chevron is-open' : 'bp-chevron'} />
+        </button>
+        {openSection === 'support' && (
+          <div className="bp-drawer">
+            <div style={{display: 'flex', justifyContent: 'flex-end', marginBottom: 12}}>
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={onAskQuestion}
+              >
+                <PlusIcon size={13} /> Ask question
+              </button>
             </div>
-            <ClientContactForm
-              phone={borrower.phone || ''}
-              alternatePhone={borrower.alternate_phone || ''}
-              onSaved={async () => {
-                await onReload();
-                broadcastWorkspaceChange();
-                notify('Phone numbers saved.');
-              }}
+            <QuestionThreads
+              queries={queries}
+              messages={messages}
+              clients={clients}
+              activeThreadId={activeThreadId}
+              onSelectThread={onSelectThread}
+              owner={false}
+              onReload={onReload}
+              notify={notify}
+              onAskQuestion={onAskQuestion}
             />
           </div>
         )}
-      </section>
 
-      <section className="panel" style={{marginTop: 20}}>
-        <div className="panel-head">
-          <h2>Financer contact & office</h2>
-        </div>
-        <div className="financer-contact-grid">
-          <div className="contact-item">
-            <small>Lender / Firm</small>
-            <strong>Velmurugan Capital</strong>
-          </div>
-          <div className="contact-item">
-            <small>Primary Contact</small>
-            <strong>Vetri (Karur)</strong>
-          </div>
-          <div className="contact-item">
-            <small>Support Email</small>
-            <div style={{display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'}}>
-              <strong style={{overflowWrap: 'anywhere'}}>velmurugancapital2026@gmail.com</strong>
-              <CopyButton text="velmurugancapital2026@gmail.com" label="Email" />
+        <button
+          type="button"
+          className="bp-menu-row"
+          aria-expanded={openSection === 'about'}
+          onClick={() => toggleSection('about')}
+        >
+          <span className="bp-row-icon"><InfoIcon size={17} /></span>
+          <span className="bp-row-text">
+            <strong>About Us</strong>
+            <small>Velmurugan Capital · Office &amp; contact</small>
+          </span>
+          <ChevronRightIcon size={17} className={openSection === 'about' ? 'bp-chevron is-open' : 'bp-chevron'} />
+        </button>
+        {openSection === 'about' && (
+          <div className="bp-drawer">
+            <div className="financer-contact-grid" style={{padding: 0}}>
+              <div className="contact-item">
+                <small>Lender / Firm</small>
+                <strong>Velmurugan Capital</strong>
+              </div>
+              <div className="contact-item">
+                <small>Primary Contact</small>
+                <strong>Vetri (Karur)</strong>
+              </div>
+              <div className="contact-item">
+                <small>Support Email</small>
+                <div style={{display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'}}>
+                  <strong style={{overflowWrap: 'anywhere'}}>velmurugancapital2026@gmail.com</strong>
+                  <CopyButton text="velmurugancapital2026@gmail.com" label="Email" />
+                </div>
+              </div>
+              <div className="contact-item">
+                <small>Office Location</small>
+                <strong>Coimbatore, Tamil Nadu</strong>
+              </div>
             </div>
           </div>
-          <div className="contact-item">
-            <small>Office Location</small>
-            <strong>Coimbatore, Tamil Nadu</strong>
-          </div>
-        </div>
-      </section>
-
-      <section className="panel" style={{marginTop: 20}}>
-        <div className="panel-head">
-          <h2>Inquiries & direct messages</h2>
-          <button
-            type="button"
-            className="button secondary small"
-            onClick={onAskQuestion}
-          >
-            <PlusIcon size={13} /> Ask question
-          </button>
-        </div>
-        <QuestionThreads
-          queries={queries}
-          messages={messages}
-          clients={clients}
-          activeThreadId={activeThreadId}
-          onSelectThread={onSelectThread}
-          owner={false}
-          onReload={onReload}
-          notify={notify}
-          onAskQuestion={onAskQuestion}
-        />
-      </section>
-    </>
+        )}
+      </div>
+    </div>
   );
 }

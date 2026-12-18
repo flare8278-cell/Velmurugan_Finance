@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  formatDueDeltaLabel,
+  formatOrdinal,
+  formatOrdinalDate
+} from '../../src/borrowerLedger.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '../..');
@@ -42,11 +47,11 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
 
   // Borrower Home: monthly status distinguishing upcoming from paid + exact 4 cards, no lower panels
   assert.match(appCode, /summarizeBorrowerHome\(/, 'Home must derive metrics via summarizeBorrowerHome');
-  assert.match(appCode, /className=\{'borrower-home-status ' \+ statusClass\}/, 'Home must render borrower-home-status card');
+  assert.match(appCode, /className=\{'borrower-home-status(?:\s+bh-hero)?\s*'\s*\+\s*statusClass\}/, 'Home must render borrower-home-status card');
   assert.match(appCode, /Current month paid/, 'Home cleared status must identify paid current-month interest');
   assert.match(appCode, /Posted interest cleared · Upcoming \(pre-posting\)/, 'Home cleared status must distinguish pre-posting upcoming from paid');
   assert.match(appCode, /label="Total outstanding"/, 'Home must render Total outstanding card');
-  assert.match(appCode, /label="Upcoming interest estimate"/, 'Home must render Upcoming interest estimate card');
+  assert.doesNotMatch(appCode, /label="Upcoming interest estimate"/, 'Home must not duplicate Upcoming interest estimate card');
   assert.match(appCode, /label="Posted unpaid interest"/, 'Home must render Posted unpaid interest card');
   assert.match(appCode, /label="Active loans"/, 'Home must render Active loans card');
 
@@ -58,7 +63,7 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
   // Active-first Loans with preserved access to closed loans & receipts + persisted installment support
   assert.match(appCode, /partitionAndSortBorrowerLoans\(/, 'Loans must separate and sort active loans first');
   assert.match(appCode, /Closed &amp; receipts/, 'Loans must preserve access to closed loans and paid receipts');
-  assert.match(appCode, /Closed loan paid receipts/, 'Closed tab must expose paid receipts for closed loans');
+  assert.match(appCode, /View Receipts/, 'Closed loan cards must expose View Receipts button directly');
   assert.match(appCode, /allocateLoanInterestCharges\(/, 'Loans must allocate real interest charges');
   assert.match(appCode, /allocateLoanInstallments\(/, 'Loans must allocate persisted installment schedules');
   assert.match(appCode, /calculateMonthlyRateInstallments\(/, 'Owner disbursement must preview monthly-rate installment schedule');
@@ -115,4 +120,53 @@ test('styles.css contains mobile bottom nav and borrower view styling', () => {
 
   const themeCss = readFileSync(resolve(root, 'src/paty-theme.css'), 'utf8');
   assert.match(themeCss, /\.topbar\s*\{\s*background:\s*rgba\(16,\s*26,\s*38,\s*0\.96\)/, 'paty-theme.css must keep opaque 0.96 topbar background');
+  assert.match(themeCss, /\.b-seg-tabs/, 'paty-theme.css must style segmented borrower loan tabs');
+  assert.match(themeCss, /\.b-loan-card/, 'paty-theme.css must style borrower loan cards');
+  assert.match(themeCss, /\.b-detail-hero/, 'paty-theme.css must style borrower detail hero card');
+  assert.match(themeCss, /\.b-period-card/, 'paty-theme.css must style borrower schedule period cards');
+});
+
+test('Borrower loan view supports unified card, detail hero, and schedule cards for both installment and monthly loans', () => {
+  const appCode = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
+
+  assert.match(appCode, /View Details/, 'Borrower loan card must expose View Details action');
+  assert.match(appCode, /Instalment Details/, 'Installment loan card must expose Instalment Details action');
+  assert.match(appCode, /Monthly Schedule/, 'Monthly interest loan card must expose Monthly Schedule action');
+  assert.match(appCode, /View Instalment Details/, 'Installment detail view must link to View Instalment Details');
+  assert.match(appCode, /View Monthly Interest Details/, 'Monthly detail view must link to View Monthly Interest Details');
+  assert.match(appCode, /Details of Instalment/, 'Installment schedule subview must show Details of Instalment header');
+  assert.match(appCode, /Details of Monthly Interest/, 'Monthly schedule subview must show Details of Monthly Interest header');
+  assert.match(appCode, /Payment Receipts &amp; History/, 'Both loan detail views must link to Payment Receipts & History');
+
+  assert.equal(formatOrdinal(1), '1st');
+  assert.equal(formatOrdinal(2), '2nd');
+  assert.equal(formatOrdinal(3), '3rd');
+  assert.equal(formatOrdinal(11), '11th');
+  assert.equal(formatOrdinal(22), '22nd');
+  assert.equal(formatOrdinalDate('2027-01-03'), '3rd Jan, 2027');
+  assert.equal(formatDueDeltaLabel('2027-01-03', '2026-12-09'), 'In 25 days');
+  assert.equal(formatDueDeltaLabel('2026-12-09', '2026-12-09'), 'Due today');
+  assert.equal(formatDueDeltaLabel('2026-12-05', '2026-12-09'), '4 days ago');
+});
+
+test('Borrower profile matches menu layout with Not available Bank Accounts and Setup Autopay', () => {
+  const appCode = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
+  assert.match(appCode, /bp-hero-card/, 'Profile must render centered bp-hero-card');
+  assert.doesNotMatch(appCode, /bp-promo-card/, 'Request Loan banner must be moved off Profile onto Home');
+  assert.match(appCode, /bh-request-section/, 'Home must render Request a loan section');
+  assert.match(appCode, /Property Loan/, 'Home Request Loan must offer Property Loan');
+  assert.match(appCode, /Gold Loan/, 'Home Request Loan must offer Gold Loan');
+  assert.match(appCode, /Personal Loan/, 'Home Request Loan must offer Personal Loan');
+  assert.match(appCode, /owner-loan-notify-bar/, 'Owner Home must render small loan request notify bar');
+  assert.match(appCode, /loan-requests-panel/, 'Owner Questions view must list who requested a loan');
+  assert.match(appCode, /<strong>Bank Accounts<\/strong>[\s\S]*?Not available/, 'Profile must display Bank Accounts as Not available');
+  assert.match(appCode, /<strong>Setup Autopay<\/strong>[\s\S]*?Not available/, 'Profile must display Setup Autopay as Not available');
+  assert.match(appCode, /<strong>Profile Photo<\/strong>/, 'Profile must include Profile Photo section');
+  assert.match(appCode, /<strong>Documents<\/strong>/, 'Profile must include Documents upload section');
+  assert.match(appCode, /<strong>Help &amp; Feedback<\/strong>/, 'Profile must include Help & Feedback section');
+  assert.match(appCode, /<strong>About Us<\/strong>/, 'Profile must include About Us section');
+
+  const themeCss = readFileSync(resolve(root, 'src/paty-theme.css'), 'utf8');
+  assert.match(themeCss, /\.bp-hero-card/, 'paty-theme.css must style bp-hero-card');
+  assert.match(themeCss, /\.bp-menu-group/, 'paty-theme.css must style bp-menu-group');
 });

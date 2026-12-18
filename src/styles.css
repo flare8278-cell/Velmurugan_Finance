@@ -2310,7 +2310,7 @@ dialog::backdrop {
 
 .receipt dd {
   font-weight: 600;
-  color: #f0f6fc;
+  color: var(--text);
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;

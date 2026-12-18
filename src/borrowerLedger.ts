@@ -1618,3 +1618,56 @@ export function summarizePaymentLoanDueSchedule(
     rows
   };
 }
+
+/**
+ * Formats an integer as an English ordinal (1st, 2nd, 3rd, 4th, 11th...).
+ */
+export function formatOrdinal(n: number): string {
+  const num = Math.trunc(Math.abs(n));
+  const mod100 = num % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+  switch (num % 10) {
+    case 1:
+      return `${num}st`;
+    case 2:
+      return `${num}nd`;
+    case 3:
+      return `${num}rd`;
+    default:
+      return `${num}th`;
+  }
+}
+
+/**
+ * Formats YYYY-MM-DD as "3rd Jan, 2027" for borrower schedule cards.
+ */
+export function formatOrdinalDate(ymd: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '—';
+  const [y, m, d] = ymd.split('-').map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  if (Number.isNaN(parsed.getTime())) return ymd;
+  const month = parsed.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    month: 'short'
+  });
+  return `${formatOrdinal(d)} ${month}, ${y}`;
+}
+
+/**
+ * Computes a relative day badge ("In 25 days", "Due today", "3 days ago") between two YYYY-MM-DD strings.
+ */
+export function formatDueDeltaLabel(dueYmd: string, businessDateYmd: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueYmd) || !/^\d{4}-\d{2}-\d{2}$/.test(businessDateYmd)) {
+    return '';
+  }
+  const toUtcDay = (s: string) => {
+    const [y, m, d] = s.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  const diffDays = Math.round((toUtcDay(dueYmd) - toUtcDay(businessDateYmd)) / 86_400_000);
+  if (diffDays === 0) return 'Due today';
+  if (diffDays === 1) return 'In 1 day';
+  if (diffDays > 1) return `In ${diffDays} days`;
+  const ago = Math.abs(diffDays);
+  return ago === 1 ? '1 day ago' : `${ago} days ago`;
+}
