@@ -6,6 +6,8 @@ export const LOAN_REQUEST_TYPES = [
   'Personal Loan'
 ] as const;
 
+export const LOAN_OFFER_PRESET_AMOUNTS = [30000, 50000, 100000] as const;
+
 export type LoanRequestType = (typeof LOAN_REQUEST_TYPES)[number];
 
 const SUBJECT_PREFIX = 'Loan Request:';

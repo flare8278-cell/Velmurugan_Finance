@@ -1,5 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import type {Session} from '@supabase/supabase-js';
+import type {Promotion} from './types';
 import publicConfig from '../public-config.json' with {type: 'json'};
 
 export const projectUrl =
@@ -639,3 +640,167 @@ export const timeIst = (value: string) => {
     minute: '2-digit'
   });
 };
+
+export const PROMOTION_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const PROMOTION_DATA_URL_MAX_CHARS = 2400000;
+
+export function isValidPromotionImageDataUrl(value: string): boolean {
+  return (
+    value.length >= 32 &&
+    value.length <= PROMOTION_DATA_URL_MAX_CHARS &&
+    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
+  );
+}
+
+/**
+ * Validates a PNG, JPEG, or WebP banner image and resizes/compresses it in-browser
+ * so shared promotional banners load quickly and stay within the Supabase row budget.
+ */
+export async function preparePromotionImageDataUrl(file: File): Promise<string> {
+  if (!file || file.size <= 0) {
+    throw new FinanceError('Choose a PNG, JPEG, or WebP banner image.', 400);
+  }
+  if (file.size > PROMOTION_IMAGE_MAX_BYTES) {
+    throw new FinanceError('Choose a banner image under 5 MB.', 413);
+  }
+  const allowed = new Set(['image/png', 'image/jpeg', 'image/webp']);
+  if (!allowed.has(file.type)) {
+    throw new FinanceError('Choose a PNG, JPEG, or WebP banner image.', 415);
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new FinanceError('Could not read the selected image.', 400));
+    reader.readAsDataURL(file);
+  });
+
+  if (typeof document === 'undefined') {
+    return rawDataUrl;
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new FinanceError('Could not decode the selected image.', 400));
+    el.src = rawDataUrl;
+  });
+
+  const maxWidth = 1200;
+  const maxHeight = 675;
+  const scale = Math.min(1, maxWidth / Math.max(1, img.width), maxHeight / Math.max(1, img.height));
+  const width = Math.max(1, Math.round(img.width * scale));
+  const height = Math.max(1, Math.round(img.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    if (!isValidPromotionImageDataUrl(rawDataUrl)) {
+      throw new FinanceError('Banner image is too large. Please choose a smaller file.', 413);
+    }
+    return rawDataUrl;
+  }
+
+  ctx.drawImage(img, 0, 0, width, height);
+  const preferredMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+  let output =
+    preferredMime === 'image/png'
+      ? canvas.toDataURL('image/png')
+      : canvas.toDataURL('image/jpeg', 0.84);
+
+  if (output.length > PROMOTION_DATA_URL_MAX_CHARS) {
+    output = canvas.toDataURL('image/jpeg', 0.72);
+  }
+  if (!isValidPromotionImageDataUrl(output)) {
+    throw new FinanceError('Banner image is too large after compression. Please use a smaller image.', 413);
+  }
+  return output;
+}
+
+export async function listPromotions(): Promise<Promotion[]> {
+  return runWithAuthRetry<Promotion[]>(async () => {
+    const res = await supabase
+      .from('finance_promotions')
+      .select('id,title,image_data_url,is_active,sort_order,created_at,updated_at')
+      .order('sort_order', {ascending: true})
+      .order('created_at', {ascending: false});
+    return {
+      data: (res.data as Promotion[] | null) ?? [],
+      error: res.error
+        ? {message: res.error.message, code: res.error.code, status: res.status}
+        : null
+    };
+  }, true);
+}
+
+export async function createPromotion(input: {
+  title: string;
+  image_data_url: string;
+  is_active: boolean;
+}): Promise<Promotion> {
+  const title = input.title.trim();
+  if (!title || title.length > 120) {
+    throw new FinanceError('Promotion title must be 1 to 120 characters.', 400);
+  }
+  if (!isValidPromotionImageDataUrl(input.image_data_url)) {
+    throw new FinanceError('Upload a valid PNG, JPEG, or WebP banner image.', 400);
+  }
+  return runWithAuthRetry<Promotion>(async () => {
+    const res = await supabase
+      .from('finance_promotions')
+      .insert({
+        title,
+        image_data_url: input.image_data_url,
+        is_active: input.is_active
+      })
+      .select('id,title,image_data_url,is_active,sort_order,created_at,updated_at')
+      .single();
+    return {
+      data: res.data as Promotion | null,
+      error: res.error
+        ? {message: res.error.message, code: res.error.code, status: res.status}
+        : null
+    };
+  }, false);
+}
+
+export async function updatePromotion(
+  id: string,
+  patch: {title?: string; is_active?: boolean; sort_order?: number}
+): Promise<Promotion> {
+  const payload: Record<string, unknown> = {
+    updated_at: new Date().toISOString()
+  };
+  if (patch.title !== undefined) payload.title = patch.title.trim();
+  if (patch.is_active !== undefined) payload.is_active = patch.is_active;
+  if (patch.sort_order !== undefined) payload.sort_order = patch.sort_order;
+
+  return runWithAuthRetry<Promotion>(async () => {
+    const res = await supabase
+      .from('finance_promotions')
+      .update(payload)
+      .eq('id', id)
+      .select('id,title,image_data_url,is_active,sort_order,created_at,updated_at')
+      .single();
+    return {
+      data: res.data as Promotion | null,
+      error: res.error
+        ? {message: res.error.message, code: res.error.code, status: res.status}
+        : null
+    };
+  }, false);
+}
+
+export async function deletePromotion(id: string): Promise<void> {
+  await runWithAuthRetry<null>(async () => {
+    const res = await supabase.from('finance_promotions').delete().eq('id', id);
+    return {
+      data: null,
+      error: res.error
+        ? {message: res.error.message, code: res.error.code, status: res.status}
+        : null
+    };
+  }, false);
+}

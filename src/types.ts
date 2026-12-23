@@ -6,6 +6,7 @@ export type Page =
   | 'loans'
   | 'collections'
   | 'questions'
+  | 'promotions'
   | 'wallet'
   | 'reports'
   | 'settings'
@@ -165,6 +166,16 @@ export type Workspace = {
   archived_loans?: ClearedLoanHistoryItem[];
   refreshed_at: string;
   business_date: string;
+};
+
+export type Promotion = {
+  id: string;
+  title: string;
+  image_data_url: string;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
 };
 
 export type VaultRow = {

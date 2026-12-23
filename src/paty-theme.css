@@ -3313,3 +3313,324 @@ html[data-theme="light"] .loan-request-amount-badge {
   flex-wrap: wrap;
   margin-top: auto;
 }
+
+/* ==========================================================================
+   Client Home Preset Amounts, VC-Branded Promotions & Financier Promotions Page
+   ========================================================================== */
+
+.bh-request-preset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0 12px;
+}
+
+.bh-request-preset-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bh-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bh-preset-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.35);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.bh-preset-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(212, 255, 36, 0.6);
+}
+
+.bh-preset-chip.active {
+  background: #d4ff24;
+  border-color: #d4ff24;
+  color: #030407;
+}
+
+html[data-theme="light"] .bh-preset-chip {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+}
+
+html[data-theme="light"] .bh-preset-chip.active {
+  background: #1558c9;
+  border-color: #1558c9;
+  color: #ffffff;
+}
+
+.bh-request-disclaimer {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.vc-promo-strip {
+  margin-top: 6px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(212, 255, 36, 0.25);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(21, 88, 201, 0.24));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+html[data-theme="light"] .vc-promo-strip {
+  background: linear-gradient(135deg, #f0f6ff 0%, #f7fce8 100%);
+  border-color: rgba(21, 88, 201, 0.2);
+}
+
+.vc-promo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vc-promo-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vc-promo-brand strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.vc-promo-brand small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.vc-promo-monogram {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #d4ff24;
+  color: #030407;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+html[data-theme="light"] .vc-promo-monogram {
+  background: #1558c9;
+  color: #ffffff;
+}
+
+.vc-promo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.vc-promo-card {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: rgba(9, 14, 24, 0.72);
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-theme="light"] .vc-promo-card {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.vc-promo-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0b1120;
+  overflow: hidden;
+}
+
+.vc-promo-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-promo-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(3, 4, 7, 0.78);
+  color: #d4ff24;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.vc-promo-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.vc-promo-body strong {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.vc-promo-footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vc-promo-footer small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.promo-admin-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .promo-admin-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.promo-admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.promo-preview-box {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  aspect-ratio: 16 / 9;
+  background: #0b1120;
+}
+
+.promo-preview-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.promo-toggle-row {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.promo-toggle-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+
+.promo-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+  padding: 16px;
+}
+
+.promo-admin-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.35);
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-theme="light"] .promo-admin-card {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+.promo-admin-card.is-hidden {
+  opacity: 0.78;
+}
+
+.promo-admin-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0b1120;
+}
+
+.promo-admin-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.promo-admin-thumb .badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.promo-admin-meta {
+  padding: 12px 14px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.promo-admin-meta strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.promo-admin-meta small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.promo-admin-actions {
+  padding: 8px 14px 14px;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

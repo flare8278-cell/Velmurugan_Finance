@@ -436,6 +436,15 @@ export function GoldLoanIcon({size = 18, className, strokeWidth = 2}: IconProps)
   );
 }
 
+export function PromotionsIcon({size = 18, className, strokeWidth = 2}: IconProps): ReactElement {
+  return (
+    <svg {...base} width={size} height={size} viewBox="0 0 24 24" strokeWidth={strokeWidth} className={className} aria-hidden="true">
+      <path d="M3 11l18-5v12L3 14v-3z" />
+      <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+    </svg>
+  );
+}
+
 export function PageIcon({page, size = 18, className}: {page: Page; size?: number; className?: string}): ReactElement {
   switch (page) {
     case 'overview':
@@ -448,6 +457,8 @@ export function PageIcon({page, size = 18, className}: {page: Page; size?: numbe
       return <CollectionsIcon size={size} className={className} />;
     case 'questions':
       return <QuestionsIcon size={size} className={className} />;
+    case 'promotions':
+      return <PromotionsIcon size={size} className={className} />;
     case 'wallet':
       return <WalletIcon size={size} className={className} />;
     case 'reports':
