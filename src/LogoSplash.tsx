@@ -3,8 +3,6 @@ import './logo-splash.css';
 
 const SPLASH_HOLD_MS = 5000;
 const SPLASH_FADE_MS = 550;
-const SPLASH_REDUCED_HOLD_MS = 900;
-const SPLASH_REDUCED_FADE_MS = 300;
 
 /**
  * Exact normalized 320x180 path traced from the approved 5s reference clip
@@ -70,56 +68,9 @@ export function LogoSplash() {
   const ruleRef = useRef<SVGRectElement | null>(null);
   const sheenRectRef = useRef<SVGRectElement | null>(null);
 
+  const frameRef = useRef(0);
+
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    const applyFinalStaticState = () => {
-      tracerBaseRef.current?.setAttribute('opacity', '0');
-      tracerCoreRef.current?.setAttribute('opacity', '0');
-      tracerHeadRef.current?.setAttribute('opacity', '0');
-      loopGroupRef.current?.setAttribute('opacity', '0');
-      whipGroupRef.current?.setAttribute('opacity', '0');
-
-      leftGroupRef.current?.setAttribute('opacity', '1');
-      leftGroupRef.current?.setAttribute('transform', 'translate(0 0)');
-      leftClipRectRef.current?.setAttribute('y', '38');
-      leftClipRectRef.current?.setAttribute('height', '72');
-
-      foldPathRef.current?.setAttribute('opacity', '0.42');
-
-      rightGroupRef.current?.setAttribute('opacity', '1');
-      rightGroupRef.current?.setAttribute('transform', 'translate(0 0)');
-      rightClipRectRef.current?.setAttribute('y', '38');
-      rightClipRectRef.current?.setAttribute('height', '72');
-
-      if (wordmarkRef.current) {
-        wordmarkRef.current.setAttribute('opacity', '1');
-        wordmarkRef.current.setAttribute('transform', 'translate(0 0)');
-      }
-      if (ruleRef.current) {
-        ruleRef.current.setAttribute('opacity', '1');
-        ruleRef.current.setAttribute('x', '123');
-        ruleRef.current.setAttribute('width', '74');
-      }
-      sheenRectRef.current?.setAttribute('opacity', '0');
-    };
-
-    if (prefersReduced) {
-      applyFinalStaticState();
-      const exitTimer = window.setTimeout(() => setPhase('exit'), SPLASH_REDUCED_HOLD_MS);
-      const doneTimer = window.setTimeout(
-        () => setPhase('done'),
-        SPLASH_REDUCED_HOLD_MS + SPLASH_REDUCED_FADE_MS
-      );
-      return () => {
-        window.clearTimeout(exitTimer);
-        window.clearTimeout(doneTimer);
-      };
-    }
-
     const tracerPath = tracerBaseRef.current;
     const tracerCore = tracerCoreRef.current;
     const loopPath = loopPathRef.current;
@@ -142,7 +93,6 @@ export function LogoSplash() {
     }
 
     const startTime = performance.now();
-    let rafId = 0;
     let exited = false;
     let finished = false;
 
@@ -356,13 +306,13 @@ export function LogoSplash() {
         return;
       }
       if (!finished) {
-        rafId = window.requestAnimationFrame(tick);
+        frameRef.current = window.requestAnimationFrame(tick);
       }
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    frameRef.current = window.requestAnimationFrame(tick);
     return () => {
-      window.cancelAnimationFrame(rafId);
+      window.cancelAnimationFrame(frameRef.current);
     };
   }, []);
 
@@ -371,8 +321,6 @@ export function LogoSplash() {
   return (
     <div
       className={'vc-splash' + (phase === 'exit' ? ' is-exiting' : '')}
-      role="status"
-      aria-label="Velmurugan Capital loading"
     >
       <div className="vc-splash-aura" aria-hidden="true" />
       <svg
@@ -561,6 +509,18 @@ export function LogoSplash() {
           opacity="0"
         />
       </svg>
+      {phase === 'enter' && (
+        <button
+          className="vc-splash-skip"
+          type="button"
+          onClick={() => {
+            window.cancelAnimationFrame(frameRef.current);
+            setPhase('done');
+          }}
+        >
+          Skip intro
+        </button>
+      )}
     </div>
   );
 }

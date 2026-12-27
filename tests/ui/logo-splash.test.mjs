@@ -20,7 +20,8 @@ test('LogoSplash recreates the 5s reference motion in pure responsive SVG/CSS/JS
   assert.match(splashCode, /Velmurugan Capital/, 'Splash must render upright real Velmurugan Capital wordmark');
   assert.match(splashCode, /vcRuleGrad/, 'Splash must include thin gradient rule below wordmark');
   assert.match(splashCode, /vcSheenSweepGrad/, 'Splash must include subtle highlight sweep across finished V');
-  assert.match(splashCode, /prefers-reduced-motion:\s*reduce/, 'Splash must honor prefers-reduced-motion');
+  assert.doesNotMatch(splashCode, /prefers-reduced-motion/, 'Browser motion preference must not bypass the requested reveal');
+  assert.match(splashCode, /<button[\s\S]*?Skip intro[\s\S]*?<\/button>/, 'Users can skip the intro with a native button');
   assert.match(splashCode, /phase === 'done'.*return null/, 'Splash must unmount cleanly after fading out');
   assert.doesNotMatch(splashCode, /<video|<audio|\.mp4|\.png|\.jpg/i, 'Splash must not embed video, audio, or frame images');
   assert.doesNotMatch(splashCode, /sessionStorage|localStorage/, 'Splash must play on open and reload');
@@ -28,7 +29,6 @@ test('LogoSplash recreates the 5s reference motion in pure responsive SVG/CSS/JS
   assert.match(splashCss, /#000408/, 'Background must be near-black matching the reference clip');
   assert.match(splashCss, /radial-gradient/, 'Fixed blue/green aura must use pure CSS radial gradients');
   assert.doesNotMatch(splashCss, /filter:\s*(blur|drop-shadow)/, 'Splash CSS must avoid expensive blur/drop-shadow filters');
-  assert.match(splashCss, /prefers-reduced-motion:\s*reduce/, 'CSS must honor reduced-motion preference');
   assert.match(splashCss, /font-style:\s*normal/, 'Wordmark must stay upright professional style');
 
   assert.match(mainCode, /import \{LogoSplash\} from '\.\/LogoSplash'/, 'main.tsx must import LogoSplash');

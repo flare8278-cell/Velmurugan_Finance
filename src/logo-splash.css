@@ -2,8 +2,7 @@
    Velmurugan Capital — Reference-Matched Intro Logo Reveal (SVG/CSS/JS)
    - Fixed camera, near-black #000408 stage with fixed soft blue/green aura
    - Responsive 320x180 SVG viewBox, zero raster/video assets, no badge
-   - Smooth opacity handoff into live sign-in after 5.0s hold (reduced-motion
-     uses a calm opacity cross-fade)
+   - Smooth opacity handoff into live sign-in after 5.0s hold
    ========================================================================== */
 
 .vc-splash {
@@ -53,8 +52,21 @@
   fill: #f6f9ff;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .vc-splash {
-    transition: opacity 0.3s ease;
-  }
+.vc-splash-skip {
+  position: absolute;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid #66788d;
+  border-radius: 999px;
+  background: #111d2a;
+  color: #f6f9ff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.vc-splash-skip:focus-visible {
+  outline: 2px solid #f6f9ff;
+  outline-offset: 3px;
 }
