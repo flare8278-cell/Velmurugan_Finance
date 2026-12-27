@@ -9,6 +9,7 @@ import {
   signIn,
   wantsTrustedDevice
 } from './api';
+import {BrandMark} from './BrandMark';
 import {ArrowRightIcon} from './icons';
 import {ThemeToggle} from './ThemeToggle';
 import type {Profile} from './types';
@@ -34,7 +35,8 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
         </Suspense>
         <div className="login-story-content">
           <a className="brand" href="/">
-            V<span>Velmurugan <b>Capital</b></span>
+            <BrandMark size={32} className="login-story-logo" />
+            <span>Velmurugan <b>Capital</b></span>
           </a>
           <div className="login-story-hero">
             <p className="eyebrow">CAPITAL & CONFIDENCE</p>
@@ -49,7 +51,9 @@ export function Login({onSuccess}: {onSuccess: () => Promise<void>}) {
       <section className="login-side">
         <div className="login-card">
           <div className="login-card-top">
-            <span className="mini-mark">V</span>
+            <span className="mini-mark is-logo">
+              <BrandMark size={20} />
+            </span>
             <ThemeToggle compact scope="auth" />
           </div>
           <h2>Welcome back.</h2>

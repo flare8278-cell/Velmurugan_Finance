@@ -2,6 +2,7 @@ import {Fragment, useCallback, useEffect, useMemo, useRef, useState} from 'react
 import type {FormEvent, ReactNode} from 'react';
 import {Login, VerifyEmail, ErrorText} from './Auth';
 import {ThemeToggle} from './ThemeToggle';
+import {BrandMark} from './BrandMark';
 import {applyTheme, readStoredTheme, type ThemeScope} from './theme';
 import {AdministratorPanel} from './AdministratorPanel';
 import {ClientContactForm} from './ClientContactForm';
@@ -1411,6 +1412,9 @@ export default function App() {
   if (initial) {
     return (
       <div className="center-page">
+        <span className="brand-mark is-logo is-lg">
+          <BrandMark size={34} />
+        </span>
         <div className="spinner" />
         <p>Connecting securely…</p>
       </div>
@@ -1664,7 +1668,9 @@ export default function App() {
             setMobile(false);
           }}
         >
-          <span className="brand-mark">V</span>
+          <span className="brand-mark is-logo">
+            <BrandMark size={24} />
+          </span>
           <span className="brand-text">
             <span className="brand-title">
               Velmurugan <b className="gold">Capital</b>
@@ -1673,8 +1679,8 @@ export default function App() {
           </span>
         </a>
         <div className="business-switch">
-          <span className="avatar gold-avatar">
-            {owner ? 'VC' : avatarInitial(data.clients[0]?.name, 'C')}
+          <span className={'avatar gold-avatar' + (owner ? ' is-logo' : '')}>
+            {owner ? <BrandMark size={20} /> : avatarInitial(data.clients[0]?.name, 'C')}
           </span>
           <div className="business-switch-text">
             <strong>Velmurugan Capital</strong>
@@ -2767,12 +2773,17 @@ export default function App() {
                   )}
                   <section className="panel printable">
                     <div className="statement-head">
-                      <div>
-                        <h2>Velmurugan Capital</h2>
-                        <p className="muted">
-                          Coimbatore · Clarity in every account · Statement as of{' '}
-                          {date(data.business_date || businessDate())}
-                        </p>
+                      <div className="statement-brand">
+                        <span className="brand-mark is-logo">
+                          <BrandMark size={24} />
+                        </span>
+                        <div>
+                          <h2>Velmurugan Capital</h2>
+                          <p className="muted">
+                            Coimbatore · Clarity in every account · Statement as of{' '}
+                            {date(data.business_date || businessDate())}
+                          </p>
+                        </div>
                       </div>
                       <span className="badge">Official statement</span>
                     </div>
@@ -5163,7 +5174,12 @@ export default function App() {
       {receipt && (
         <ModalFrame title="Payment receipt" onClose={() => setReceipt(null)}>
           <div className="receipt">
-            <span className="eyebrow">VELMURUGAN CAPITAL</span>
+            <div className="receipt-brand">
+              <span className="mini-mark is-logo">
+                <BrandMark size={18} />
+              </span>
+              <span className="eyebrow">VELMURUGAN CAPITAL</span>
+            </div>
             <h2>{money(receipt.amount)}</h2>
             <p>Payment received · {date(receipt.paid_on)}</p>
             <dl>
@@ -8240,7 +8256,10 @@ function BorrowerProfileView({
             <div className="financer-contact-grid" style={{padding: 0}}>
               <div className="contact-item">
                 <small>Lender / Firm</small>
-                <strong>Velmurugan Capital</strong>
+                <strong className="brand-lockup-inline">
+                  <BrandMark size={16} />
+                  <span>Velmurugan Capital</span>
+                </strong>
               </div>
               <div className="contact-item">
                 <small>Primary Contact</small>

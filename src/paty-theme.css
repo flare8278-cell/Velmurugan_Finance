@@ -504,6 +504,67 @@ html[data-theme="light"] .gold-avatar {
   border: 1px solid rgba(3, 4, 7, 0.22);
 }
 
+.vc-brand-mark {
+  display: block;
+  flex-shrink: 0;
+}
+
+.login-story-logo {
+  display: block;
+}
+
+html[data-theme="dark"] .brand-mark.is-logo,
+html[data-theme="dark"] .mini-mark.is-logo,
+html[data-theme="dark"] .avatar.gold-avatar.is-logo,
+html[data-theme="light"] .brand-mark.is-logo,
+html[data-theme="light"] .mini-mark.is-logo,
+html[data-theme="light"] .avatar.gold-avatar.is-logo {
+  background: linear-gradient(145deg, #07111f 0%, #03050a 100%);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow: 0 2px 10px rgba(3, 8, 18, 0.24);
+  color: #f3f6fc;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.brand-mark.is-logo.is-lg {
+  width: 54px;
+  height: 54px;
+  min-width: 54px;
+  border-radius: 14px;
+  margin-bottom: 14px;
+}
+
+.statement-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.receipt-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.receipt-brand .mini-mark.is-logo {
+  margin-bottom: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.receipt-brand .eyebrow {
+  margin: 0;
+}
+
+.brand-lockup-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 html[data-theme="light"] .brand-title {
   color: #030407;
 }

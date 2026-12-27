@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="vcFavBgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#07111F" />
+      <stop offset="100%" stop-color="#03050A" />
+    </linearGradient>
+    <linearGradient id="vcFavBorderGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E6CFF" stop-opacity="0.65" />
+      <stop offset="55%" stop-color="#19B596" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#B8ED3E" stop-opacity="0.65" />
+    </linearGradient>
+    <linearGradient id="vcFavLeft" x1="122" y1="43" x2="158" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#115ED2" />
+      <stop offset="54%" stop-color="#0B8CD0" />
+      <stop offset="100%" stop-color="#0E928A" />
+    </linearGradient>
+    <linearGradient id="vcFavFold" x1="141" y1="84" x2="158" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#064E54" />
+      <stop offset="60%" stop-color="#0B7D72" />
+      <stop offset="100%" stop-color="#12A686" />
+    </linearGradient>
+    <linearGradient id="vcFavRight" x1="156" y1="104" x2="198" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#32D298" />
+      <stop offset="32%" stop-color="#4DD882" />
+      <stop offset="68%" stop-color="#86E35E" />
+      <stop offset="100%" stop-color="#B8ED3E" />
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14" fill="url(#vcFavBgGrad)" stroke="url(#vcFavBorderGrad)" stroke-width="2" />
+  <g transform="translate(32 32.5) scale(0.54) translate(-160.5 -73.5)">
+    <path d="M 117 43 H 137 L 160 95 L 167 104 H 152 C 147 104 143.5 101 141.5 96 L 117 43 Z" fill="url(#vcFavLeft)" />
+    <path d="M 152 104 C 156 102.5 158.5 99.5 160.5 95 L 184 43 H 204 L 177.5 96 C 175 101.5 171 104 166 104 H 152 Z" fill="url(#vcFavRight)" />
+    <path d="M 149 78 L 160 95 L 166 104 H 155 C 151.5 101.5 149.5 97 148 91 L 149 78 Z" fill="url(#vcFavFold)" opacity="0.48" />
+  </g>
+</svg>

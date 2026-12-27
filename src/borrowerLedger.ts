@@ -1140,18 +1140,41 @@ export function buildReceiptHtml(
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 32px 16px; }
     .card { max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06); }
-    .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #0284c7; font-weight: 700; margin: 0 0 6px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+    .brand-badge { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #050a12; border: 1px solid rgba(21, 88, 201, 0.35); flex-shrink: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #0284c7; font-weight: 700; margin: 0; }
     h1 { margin: 0 0 4px; font-size: 28px; font-variant-numeric: tabular-nums; }
     .sub { margin: 0 0 22px; color: #475569; font-size: 14px; }
     dl { display: grid; grid-template-columns: 160px 1fr; gap: 10px 16px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 18px 0; margin: 0 0 18px; font-size: 14px; }
     dt { color: #64748b; font-weight: 500; }
     dd { margin: 0; font-weight: 600; word-break: break-word; font-variant-numeric: tabular-nums; }
     .foot { font-size: 12px; color: #64748b; line-height: 1.5; margin: 0; }
+    @media print { body { background: #ffffff; padding: 0; } .card { border: none; box-shadow: none; } }
   </style>
 </head>
 <body>
   <main class="card">
-    <p class="eyebrow">VELMURUGAN CAPITAL · PAYMENT RECEIPT</p>
+    <div class="brand-row">
+      <span class="brand-badge" aria-hidden="true">
+        <svg width="20" height="14" viewBox="114 40 93 67" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="vcRecL" x1="122" y1="43" x2="158" y2="104" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#115ED2" /><stop offset="54%" stop-color="#0B8CD0" /><stop offset="100%" stop-color="#0E928A" />
+            </linearGradient>
+            <linearGradient id="vcRecF" x1="141" y1="84" x2="158" y2="104" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#064E54" /><stop offset="60%" stop-color="#0B7D72" /><stop offset="100%" stop-color="#12A686" />
+            </linearGradient>
+            <linearGradient id="vcRecR" x1="156" y1="104" x2="198" y2="43" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#32D298" /><stop offset="32%" stop-color="#4DD882" /><stop offset="68%" stop-color="#86E35E" /><stop offset="100%" stop-color="#B8ED3E" />
+            </linearGradient>
+          </defs>
+          <path d="M 117 43 H 137 L 160 95 L 167 104 H 152 C 147 104 143.5 101 141.5 96 L 117 43 Z" fill="url(#vcRecL)" />
+          <path d="M 152 104 C 156 102.5 158.5 99.5 160.5 95 L 184 43 H 204 L 177.5 96 C 175 101.5 171 104 166 104 H 152 Z" fill="url(#vcRecR)" />
+          <path d="M 149 78 L 160 95 L 166 104 H 155 C 151.5 101.5 149.5 97 148 91 L 149 78 Z" fill="url(#vcRecF)" opacity="0.48" />
+        </svg>
+      </span>
+      <p class="eyebrow">VELMURUGAN CAPITAL · PAYMENT RECEIPT</p>
+    </div>
     <h1>${escapeHtml(formatInr(payment.amount))}</h1>
     <p class="sub">Received on ${escapeHtml(formatDisplayDate(payment.paid_on))}</p>
     <dl>

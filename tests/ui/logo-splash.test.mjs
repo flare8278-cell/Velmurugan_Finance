@@ -33,3 +33,21 @@ test('LogoSplash recreates the 5s reference motion in pure responsive SVG/CSS/JS
   assert.match(mainCode, /import \{LogoSplash\} from '\.\/LogoSplash'/, 'main.tsx must import LogoSplash');
   assert.match(mainCode, /<LogoSplash \/>/, 'main.tsx must mount LogoSplash alongside App');
 });
+
+test('Approved folded ribbon V logo is used consistently across app, receipts, and favicon', () => {
+  const brandCode = readFileSync(resolve(root, 'src/BrandMark.tsx'), 'utf8');
+  const authCode = readFileSync(resolve(root, 'src/Auth.tsx'), 'utf8');
+  const appCode = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
+  const ledgerCode = readFileSync(resolve(root, 'src/borrowerLedger.ts'), 'utf8');
+  const indexHtml = readFileSync(resolve(root, 'index.html'), 'utf8');
+  const faviconSvg = readFileSync(resolve(root, 'public/favicon.svg'), 'utf8');
+
+  assert.match(brandCode, /useId\(\)/, 'BrandMark must generate unique gradient IDs for multiple marks per page');
+  assert.match(brandCode, /M 117 43 H 137 L 160 95/, 'BrandMark must match LogoSplash left ribbon geometry');
+  assert.match(brandCode, /M 152 104 C 156 102\.5 158\.5 99\.5/, 'BrandMark must match LogoSplash right ribbon geometry');
+  assert.match(indexHtml, /rel="icon" type="image\/svg\+xml" href="\/favicon\.svg"/, 'index.html must link favicon.svg');
+  assert.match(faviconSvg, /M 117 43 H 137 L 160 95/, 'favicon.svg must contain the folded ribbon V mark');
+  assert.match(authCode, /<BrandMark /, 'Auth.tsx must render BrandMark on login screen');
+  assert.match(appCode, /<BrandMark /, 'App.tsx must render BrandMark across workspace chrome, receipts, and statements');
+  assert.match(ledgerCode, /M 117 43 H 137 L 160 95/, 'Downloaded HTML receipt must embed the folded ribbon V mark');
+});
