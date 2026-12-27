@@ -3,7 +3,6 @@ import './logo-splash.css';
 
 const SPLASH_HOLD_MS = 4000;
 const SPLASH_FADE_MS = 650;
-const SPLASH_REDUCED_HOLD_MS = 900;
 
 export function LogoSplash() {
   const [phase, setPhase] = useState<'enter' | 'exit' | 'done'>('enter');
@@ -16,28 +15,17 @@ export function LogoSplash() {
       return () => window.clearTimeout(doneTimer);
     }
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    const holdMs = prefersReduced ? SPLASH_REDUCED_HOLD_MS : SPLASH_HOLD_MS;
-    const exitTimer = window.setTimeout(() => setPhase('exit'), holdMs);
+    const exitTimer = window.setTimeout(() => setPhase('exit'), SPLASH_HOLD_MS);
     return () => window.clearTimeout(exitTimer);
   }, [phase]);
 
   if (phase === 'done') return null;
-
-  const skip = () => {
-    if (phase === 'enter') setPhase('exit');
-  };
 
   return (
     <div
       className={'vc-splash' + (phase === 'exit' ? ' is-exiting' : '')}
       role="status"
       aria-label="Velmurugan Capital loading"
-      onClick={skip}
     >
       <div className="vc-splash-glow" aria-hidden="true" />
       <div className="vc-splash-stage">

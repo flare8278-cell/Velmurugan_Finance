@@ -259,41 +259,23 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vc-splash,
-  .vc-splash-glow,
-  .vc-splash-mark,
-  .vc-layer-trace,
-  .vc-trace-path,
-  .vc-layer-left,
-  .vc-layer-fold,
-  .vc-layer-right,
-  .vc-ribbon-sheen,
-  .vc-splash-title,
-  .vc-splash-rule {
-    animation: none !important;
-    transition: opacity 0.3s ease !important;
-  }
-
-  .vc-layer-trace,
-  .vc-layer-sheen {
-    display: none;
-  }
-
-  .vc-layer-left,
-  .vc-layer-right {
-    clip-path: inset(0 0 0 0);
-  }
-
-  .vc-layer-fold,
-  .vc-splash-title,
-  .vc-splash-rule {
-    opacity: 1;
+  /* Keep the requested 4s gentle draw/fade brand intro visible while
+     suppressing zoom, float, and sheen motion for vestibular comfort. */
+  .vc-splash.is-exiting {
     transform: none;
-    letter-spacing: -0.025em;
+  }
+
+  .vc-splash-mark,
+  .vc-splash-glow {
+    animation: none;
   }
 
   .vc-splash-glow {
-    opacity: 0.65;
+    opacity: 0.72;
     transform: none;
+  }
+
+  .vc-layer-sheen {
+    display: none;
   }
 }

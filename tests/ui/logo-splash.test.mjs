@@ -16,6 +16,7 @@ test('LogoSplash implements Minimalist Folded Ribbon V intro animation playing o
   assert.match(splashCode, /#D4FF24/, 'Right ribbon gradient must use Acid Lime #D4FF24');
   assert.match(splashCode, /Velmurugan Capital/, 'Splash must display upright Velmurugan Capital wordmark');
   assert.match(splashCode, /SPLASH_HOLD_MS = 4000/, 'Splash must hold on stage for at least 4 seconds');
+  assert.doesNotMatch(splashCode, /SPLASH_REDUCED_HOLD_MS/, 'Splash must not shrink below 4 seconds on reduced-motion devices');
   assert.match(splashCode, /vc-splash-rule/, 'Splash must include expanding cobalt-to-lime accent rule');
   assert.match(splashCode, /phase === 'done'.*return null/, 'Splash must unmount cleanly after fading out');
   assert.doesNotMatch(splashCode, /sessionStorage|localStorage/, 'Splash must play every time the app opens or reloads');
