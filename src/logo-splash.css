@@ -51,22 +51,3 @@
   letter-spacing: -0.022em;
   fill: #f6f9ff;
 }
-
-.vc-splash-skip {
-  position: absolute;
-  right: max(1rem, env(safe-area-inset-right));
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  min-height: 44px;
-  padding: 0.5rem 1rem;
-  border: 1px solid #66788d;
-  border-radius: 999px;
-  background: #111d2a;
-  color: #f6f9ff;
-  font: inherit;
-  cursor: pointer;
-}
-
-.vc-splash-skip:focus-visible {
-  outline: 2px solid #f6f9ff;
-  outline-offset: 3px;
-}

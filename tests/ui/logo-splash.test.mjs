@@ -21,7 +21,6 @@ test('LogoSplash recreates the 5s reference motion in pure responsive SVG/CSS/JS
   assert.match(splashCode, /vcRuleGrad/, 'Splash must include thin gradient rule below wordmark');
   assert.match(splashCode, /vcSheenSweepGrad/, 'Splash must include subtle highlight sweep across finished V');
   assert.doesNotMatch(splashCode, /prefers-reduced-motion/, 'Browser motion preference must not bypass the requested reveal');
-  assert.match(splashCode, /<button[\s\S]*?Skip intro[\s\S]*?<\/button>/, 'Users can skip the intro with a native button');
   assert.match(splashCode, /phase === 'done'.*return null/, 'Splash must unmount cleanly after fading out');
   assert.doesNotMatch(splashCode, /<video|<audio|\.mp4|\.png|\.jpg/i, 'Splash must not embed video, audio, or frame images');
   assert.doesNotMatch(splashCode, /sessionStorage|localStorage/, 'Splash must play on open and reload');

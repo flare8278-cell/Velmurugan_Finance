@@ -68,8 +68,6 @@ export function LogoSplash() {
   const ruleRef = useRef<SVGRectElement | null>(null);
   const sheenRectRef = useRef<SVGRectElement | null>(null);
 
-  const frameRef = useRef(0);
-
   useEffect(() => {
     const tracerPath = tracerBaseRef.current;
     const tracerCore = tracerCoreRef.current;
@@ -93,6 +91,7 @@ export function LogoSplash() {
     }
 
     const startTime = performance.now();
+    let frameId = 0;
     let exited = false;
     let finished = false;
 
@@ -306,13 +305,13 @@ export function LogoSplash() {
         return;
       }
       if (!finished) {
-        frameRef.current = window.requestAnimationFrame(tick);
+        frameId = window.requestAnimationFrame(tick);
       }
     };
 
-    frameRef.current = window.requestAnimationFrame(tick);
+    frameId = window.requestAnimationFrame(tick);
     return () => {
-      window.cancelAnimationFrame(frameRef.current);
+      window.cancelAnimationFrame(frameId);
     };
   }, []);
 
@@ -509,18 +508,6 @@ export function LogoSplash() {
           opacity="0"
         />
       </svg>
-      {phase === 'enter' && (
-        <button
-          className="vc-splash-skip"
-          type="button"
-          onClick={() => {
-            window.cancelAnimationFrame(frameRef.current);
-            setPhase('done');
-          }}
-        >
-          Skip intro
-        </button>
-      )}
     </div>
   );
 }
