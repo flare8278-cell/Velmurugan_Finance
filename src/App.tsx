@@ -6800,75 +6800,89 @@ function BorrowerHomeView({
       </div>
 
       <details className="bh-request-section">
-        <summary className="bh-request-toggle">Request a loan</summary>
-        <div className="bh-request-preset-bar">
-          <span className="bh-request-preset-label">Select offer amount</span>
-          <div className="bh-preset-row" role="group" aria-label="Loan offer preset amounts">
-            {LOAN_OFFER_PRESET_AMOUNTS.map(preset => {
-              const presetStr = String(preset);
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  className={
-                    'bh-preset-chip ' + (selectedPresetAmount === presetStr ? 'active' : '')
-                  }
-                  aria-pressed={selectedPresetAmount === presetStr}
-                  onClick={() => setSelectedPresetAmount(presetStr)}
-                >
-                  {money(preset).replace('.00', '')}
-                </button>
-              );
-            })}
+        <summary className="bh-request-toggle">
+          <span className="bh-request-toggle-icon" aria-hidden="true">
+            <GiveMoneyIcon size={19} />
+          </span>
+          <span className="bh-request-toggle-copy">
+            <strong>Request a loan</strong>
+            <small>Property, gold &amp; personal loan inquiries</small>
+          </span>
+          <span className="bh-request-toggle-cta">
+            <span className="bh-request-cta-label">Explore</span>
+            <ChevronRightIcon size={16} className="bh-request-chevron" />
+          </span>
+        </summary>
+        <div className="bh-request-body">
+          <div className="bh-request-preset-bar">
+            <span className="bh-request-preset-label">Select offer amount</span>
+            <div className="bh-preset-row" role="group" aria-label="Loan offer preset amounts">
+              {LOAN_OFFER_PRESET_AMOUNTS.map(preset => {
+                const presetStr = String(preset);
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={
+                      'bh-preset-chip ' + (selectedPresetAmount === presetStr ? 'active' : '')
+                    }
+                    aria-pressed={selectedPresetAmount === presetStr}
+                    onClick={() => setSelectedPresetAmount(presetStr)}
+                  >
+                    {money(preset).replace('.00', '')}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+          <div className="bh-request-grid">
+            <button
+              type="button"
+              className="bh-request-card"
+              onClick={() => onRequestLoan('Property Loan', {amount: selectedPresetAmount})}
+            >
+              <span className="bh-request-icon">
+                <HomePropertyIcon size={18} />
+              </span>
+              <span className="bh-request-copy">
+                <strong>Property Loan</strong>
+                <small>Residential or commercial property</small>
+              </span>
+              <ChevronRightIcon size={16} className="bh-request-arrow" />
+            </button>
+            <button
+              type="button"
+              className="bh-request-card"
+              onClick={() => onRequestLoan('Gold Loan', {amount: selectedPresetAmount})}
+            >
+              <span className="bh-request-icon">
+                <GoldLoanIcon size={18} />
+              </span>
+              <span className="bh-request-copy">
+                <strong>Gold Loan</strong>
+                <small>Quick loan against gold ornaments</small>
+              </span>
+              <ChevronRightIcon size={16} className="bh-request-arrow" />
+            </button>
+            <button
+              type="button"
+              className="bh-request-card"
+              onClick={() => onRequestLoan('Personal Loan', {amount: selectedPresetAmount})}
+            >
+              <span className="bh-request-icon">
+                <UserIcon size={18} />
+              </span>
+              <span className="bh-request-copy">
+                <strong>Personal Loan</strong>
+                <small>Flexible funds for personal needs</small>
+              </span>
+              <ChevronRightIcon size={16} className="bh-request-arrow" />
+            </button>
+          </div>
+          <p className="bh-request-disclaimer">
+            Indicative offer presets only · Subject to financier review, no guaranteed approval.
+          </p>
         </div>
-        <div className="bh-request-grid">
-          <button
-            type="button"
-            className="bh-request-card"
-            onClick={() => onRequestLoan('Property Loan', {amount: selectedPresetAmount})}
-          >
-            <span className="bh-request-icon">
-              <HomePropertyIcon size={18} />
-            </span>
-            <span className="bh-request-copy">
-              <strong>Property Loan</strong>
-              <small>Residential or commercial property</small>
-            </span>
-            <ChevronRightIcon size={16} className="bh-request-arrow" />
-          </button>
-          <button
-            type="button"
-            className="bh-request-card"
-            onClick={() => onRequestLoan('Gold Loan', {amount: selectedPresetAmount})}
-          >
-            <span className="bh-request-icon">
-              <GoldLoanIcon size={18} />
-            </span>
-            <span className="bh-request-copy">
-              <strong>Gold Loan</strong>
-              <small>Quick loan against gold ornaments</small>
-            </span>
-            <ChevronRightIcon size={16} className="bh-request-arrow" />
-          </button>
-          <button
-            type="button"
-            className="bh-request-card"
-            onClick={() => onRequestLoan('Personal Loan', {amount: selectedPresetAmount})}
-          >
-            <span className="bh-request-icon">
-              <UserIcon size={18} />
-            </span>
-            <span className="bh-request-copy">
-              <strong>Personal Loan</strong>
-              <small>Flexible funds for personal needs</small>
-            </span>
-            <ChevronRightIcon size={16} className="bh-request-arrow" />
-          </button>
-        </div>
-        <p className="bh-request-disclaimer">
-          Indicative offer presets only · Subject to financier review, no guaranteed approval.
-        </p>
       </details>
     </div>
   );
