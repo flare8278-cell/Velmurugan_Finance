@@ -16,7 +16,6 @@ const OWNER_PAGES: ReadonlyArray<Page> = [
   'loans',
   'collections',
   'questions',
-  'promotions',
   'wallet',
   'reports',
   'settings'

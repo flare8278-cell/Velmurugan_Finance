@@ -10,27 +10,22 @@ import {
   broadcastWorkspaceChange,
   businessDate,
   clearOtpChallenge,
-  createPromotion,
   date,
   dateTimeIst,
-  deletePromotion,
   ensureFreshSession,
   getSessionStorageScope,
   hasStoredAuthSession,
   isAuthRejectionError,
   isTransientNetworkError,
-  listPromotions,
   logout,
   money,
-  preparePromotionImageDataUrl,
   readSessionIdentity,
   rpc,
   rpcRead,
   runWithAuthRetry,
   subscribeWorkspaceChanges,
   supabase,
-  timeIst,
-  updatePromotion
+  timeIst
 } from './api';
 import {VaultPanel, download} from './VaultPanel';
 import {decryptWalletRecord, encryptWalletRecord} from './vault';
@@ -65,7 +60,6 @@ import {
   BellIcon,
   HomePropertyIcon,
   GoldLoanIcon,
-  PromotionsIcon,
   ReportsIcon
 } from './icons';
 import {
@@ -140,7 +134,6 @@ import type {
   LoanInstallment,
   Payment,
   Profile,
-  Promotion,
   Question,
   Message,
   VaultItem,
@@ -170,7 +163,6 @@ const labels: Record<Page, string> = {
   loans: 'Loans',
   collections: 'Collections',
   questions: 'Questions',
-  promotions: 'Promotions',
   wallet: 'Secret wallet',
   reports: 'Statements',
   settings: 'Settings & backups',
@@ -301,7 +293,6 @@ export default function App() {
   });
   const [driveConnectedNotice, setDriveConnectedNotice] = useState(false);
   const [clientProfilePhotoUrl, setClientProfilePhotoUrl] = useState('');
-  const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loanRequestType, setLoanRequestType] = useState<LoanRequestType>('Property Loan');
   const [loanRequestAmount, setLoanRequestAmount] = useState('');
   const [loanRequestNotes, setLoanRequestNotes] = useState('');
@@ -406,7 +397,6 @@ export default function App() {
     syncRerunRequestedRef.current = false;
     syncPromiseRef.current = null;
     setData(empty);
-    setPromotions([]);
     setPage('overview');
     setOverviewTab('summary');
     setVaultKey(null);
@@ -512,15 +502,13 @@ export default function App() {
                   }, true)
                 : Promise.resolve(null);
 
-            const [result, meta, promoRows] = await Promise.all([
+            const [result, meta] = await Promise.all([
               rpcRead<Workspace>('finance_get_workspace'),
-              vaultFetch,
-              listPromotions().catch(() => [] as Promotion[])
+              vaultFetch
             ]);
             if (runEpoch !== authEpoch.current) return;
 
             setData(result);
-            setPromotions(promoRows);
             hasLoadedWorkspaceRef.current = true;
             lastSyncedAtRef.current = Date.now();
             setLoadError('');
@@ -1500,7 +1488,6 @@ export default function App() {
         'loans',
         'collections',
         'questions',
-        'promotions',
         'wallet',
         'reports',
         'settings'
@@ -2070,7 +2057,6 @@ export default function App() {
                     charges={data.charges}
                     payments={data.payments}
                     installments={data.installments || []}
-                    promotions={promotions}
                     businessDateValue={data.business_date || businessDate()}
                     onOpenLoans={(tab = 'active') => {
                       setSelectedLoanId(null);
@@ -2706,13 +2692,6 @@ export default function App() {
                     onAskQuestion={() => open('question')}
                   />
                 </>
-              )}
-              {page === 'promotions' && owner && (
-                <PromotionsAdminView
-                  promotions={promotions}
-                  onPromotionsChange={setPromotions}
-                  notify={notify}
-                />
               )}
               {page === 'profile' && !owner && (
                 <BorrowerProfileView
@@ -6567,7 +6546,6 @@ function BorrowerHomeView({
   charges,
   payments,
   installments,
-  promotions,
   businessDateValue,
   onOpenLoans,
   onRequestLoan
@@ -6577,7 +6555,6 @@ function BorrowerHomeView({
   charges: InterestCharge[];
   payments: Payment[];
   installments: LoanInstallment[];
-  promotions: Promotion[];
   businessDateValue: string;
   onOpenLoans: (tab?: 'active' | 'closed') => void;
   onRequestLoan: (
@@ -6586,10 +6563,6 @@ function BorrowerHomeView({
   ) => void;
 }) {
   const [selectedPresetAmount, setSelectedPresetAmount] = useState<string>('50000');
-  const activePromotions = useMemo(
-    () => promotions.filter(p => p.is_active),
-    [promotions]
-  );
   const summary = summarizeBorrowerHome(
     loans,
     charges,
@@ -6823,48 +6796,6 @@ function BorrowerHomeView({
           Indicative offer presets only · Subject to financier review, no guaranteed approval.
         </p>
       </details>
-
-      {activePromotions.length > 0 && (
-        <section className="vc-promo-strip" aria-label="Velmurugan Capital promotions">
-          <div className="vc-promo-head">
-            <div className="vc-promo-brand">
-              <span className="vc-promo-monogram" aria-hidden="true">VC</span>
-              <div>
-                <strong>Velmurugan Capital Offers</strong>
-                <small>Promotional announcements · Not an active loan balance</small>
-              </div>
-            </div>
-          </div>
-          <div className="vc-promo-grid">
-            {activePromotions.map(promo => (
-              <article key={promo.id} className="vc-promo-card">
-                <div className="vc-promo-media">
-                  <img src={promo.image_data_url} alt={promo.title} loading="lazy" />
-                  <span className="vc-promo-tag">VC Offer</span>
-                </div>
-                <div className="vc-promo-body">
-                  <strong>{promo.title}</strong>
-                  <div className="vc-promo-footer">
-                    <small>Subject to verification</small>
-                    <button
-                      type="button"
-                      className="button secondary small"
-                      onClick={() =>
-                        onRequestLoan('Personal Loan', {
-                          amount: selectedPresetAmount,
-                          notes: `Interested in promotion: ${promo.title}`
-                        })
-                      }
-                    >
-                      Inquire <ChevronRightIcon size={13} />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }
@@ -8331,211 +8262,5 @@ function BorrowerProfileView({
         )}
       </div>
     </div>
-  );
-}
-
-function PromotionsAdminView({
-  promotions,
-  onPromotionsChange,
-  notify
-}: {
-  promotions: Promotion[];
-  onPromotionsChange: (next: Promotion[]) => void;
-  notify: (msg: string) => void;
-}) {
-  const [title, setTitle] = useState('');
-  const [imageDataUrl, setImageDataUrl] = useState('');
-  const [isActive, setIsActive] = useState(true);
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [savingPromo, setSavingPromo] = useState(false);
-  const [busyId, setBusyId] = useState('');
-  const [promoError, setPromoError] = useState('');
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleImagePick = async (file: File | undefined) => {
-    if (!file) return;
-    setPromoError('');
-    setUploadingImage(true);
-    try {
-      const prepared = await preparePromotionImageDataUrl(file);
-      setImageDataUrl(prepared);
-    } catch (e) {
-      setPromoError(errorMessage(e));
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault();
-    setPromoError('');
-    setSavingPromo(true);
-    try {
-      const created = await createPromotion({
-        title,
-        image_data_url: imageDataUrl,
-        is_active: isActive
-      });
-      onPromotionsChange([created, ...promotions]);
-      setTitle('');
-      setImageDataUrl('');
-      setIsActive(true);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      broadcastWorkspaceChange();
-      notify('Promotion banner saved.');
-    } catch (err) {
-      setPromoError(errorMessage(err));
-    } finally {
-      setSavingPromo(false);
-    }
-  };
-
-  const handleToggleDisplay = async (promo: Promotion) => {
-    setBusyId(promo.id);
-    try {
-      const updated = await updatePromotion(promo.id, {is_active: !promo.is_active});
-      onPromotionsChange(promotions.map(p => (p.id === promo.id ? updated : p)));
-      broadcastWorkspaceChange();
-      notify(updated.is_active ? 'Promotion shown on Client Home.' : 'Promotion hidden from Client Home.');
-    } catch (err) {
-      notify(errorMessage(err));
-    } finally {
-      setBusyId('');
-    }
-  };
-
-  const handleRemove = async (promo: Promotion) => {
-    setBusyId(promo.id);
-    try {
-      await deletePromotion(promo.id);
-      onPromotionsChange(promotions.filter(p => p.id !== promo.id));
-      broadcastWorkspaceChange();
-      notify('Promotion removed.');
-    } catch (err) {
-      notify(errorMessage(err));
-    } finally {
-      setBusyId('');
-    }
-  };
-
-  return (
-    <>
-      <PageIntro
-        eyebrow="CLIENT HOME BANNERS"
-        title="Promotions."
-      />
-      <div className="promo-admin-layout">
-        <section className="panel promo-admin-form-panel">
-          <div className="panel-head">
-            <div>
-              <h2>New promotional banner</h2>
-              <small>Shared across verified sessions · Saved securely in Supabase</small>
-            </div>
-          </div>
-          <form className="panel-body promo-admin-form" onSubmit={handleCreate}>
-            <label>
-              Promotion title
-              <input
-                type="text"
-                name="promotion_title"
-                maxLength={120}
-                placeholder="e.g. Quick Gold Loan at Special Rate"
-                value={title}
-                onChange={e => setTitle(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Banner image (PNG, JPEG, or WebP)
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={e => void handleImagePick(e.target.files?.[0])}
-                disabled={uploadingImage || savingPromo}
-              />
-            </label>
-            {imageDataUrl && (
-              <div className="promo-preview-box">
-                <img src={imageDataUrl} alt={title || 'Promotion preview'} />
-              </div>
-            )}
-            <label className="promo-toggle-row">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={e => setIsActive(e.target.checked)}
-              />
-              <span>Display on Client Home</span>
-            </label>
-            <ErrorText message={promoError} />
-            <button
-              type="submit"
-              className="button primary"
-              disabled={uploadingImage || savingPromo || !imageDataUrl || !title.trim()}
-            >
-              <PromotionsIcon size={15} />{' '}
-              {uploadingImage ? 'Preparing image…' : savingPromo ? 'Saving…' : 'Publish promotion'}
-            </button>
-          </form>
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Saved promotions</h2>
-              <small>
-                {promotions.filter(p => p.is_active).length} active on Client Home ·{' '}
-                {promotions.length} total
-              </small>
-            </div>
-          </div>
-          {!promotions.length ? (
-            <p className="empty">No promotions uploaded yet.</p>
-          ) : (
-            <div className="promo-admin-grid">
-              {promotions.map(promo => {
-                const isBusy = busyId === promo.id;
-                return (
-                  <article
-                    key={promo.id}
-                    className={'promo-admin-card ' + (promo.is_active ? 'is-active' : 'is-hidden')}
-                  >
-                    <div className="promo-admin-thumb">
-                      <img src={promo.image_data_url} alt={promo.title} />
-                      <span className={'badge ' + (promo.is_active ? 'paid' : '')}>
-                        {promo.is_active ? 'Displayed' : 'Hidden'}
-                      </span>
-                    </div>
-                    <div className="promo-admin-meta">
-                      <strong>{promo.title}</strong>
-                      <small>Updated {date(promo.updated_at || promo.created_at)}</small>
-                    </div>
-                    <div className="promo-admin-actions">
-                      <button
-                        type="button"
-                        className="button secondary small"
-                        disabled={isBusy}
-                        onClick={() => void handleToggleDisplay(promo)}
-                      >
-                        {promo.is_active ? 'Hide from Home' : 'Show on Home'}
-                      </button>
-                      <button
-                        type="button"
-                        className="button danger small"
-                        disabled={isBusy}
-                        onClick={() => void handleRemove(promo)}
-                      >
-                        <TrashIcon size={13} /> Remove
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
-    </>
   );
 }
