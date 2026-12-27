@@ -2343,6 +2343,18 @@ html[data-theme="light"] .drive-connector-title {
   flex-wrap: wrap;
 }
 
+.drive-connector-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.drive-connector-input-row input {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
 .drive-file-label {
   display: flex;
   flex-direction: column;
@@ -2433,41 +2445,7 @@ html[data-theme="light"] .drive-doc-badge {
   margin-top: 2px;
 }
 
-html[data-theme="light"] .drive-file-label input[type="text"] {
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(59, 130, 246, 0.28);
-  background: rgba(15, 29, 46, 0.55);
-  color: var(--text);
-  font-size: 13px;
-}
-
-html[data-theme="light"] .drive-file-label input[type="text"] {
-  background: #ffffff;
-  border-color: rgba(15, 23, 42, 0.16);
-  color: #0f172a;
-}
-
-.drive-doc-badge {
-  display: inline-grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 10px;
-  background: rgba(21, 88, 201, 0.22);
-  color: #93c5fd;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  flex-shrink: 0;
-}
-
-html[data-theme="light"] .drive-doc-badge {
-  background: #e5eefc;
-  color: #1558c9;
-}
-
-.drive-photo-preview {
+html[data-theme="light"] .drive-photo-preview {
   background: #f5f8fd;
   border-color: rgba(15, 23, 42, 0.12);
 }

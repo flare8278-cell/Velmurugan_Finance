@@ -6,20 +6,25 @@ import {BrandMark} from './BrandMark';
 import {applyTheme, readStoredTheme, type ThemeScope} from './theme';
 import {AdministratorPanel} from './AdministratorPanel';
 import {ClientContactForm} from './ClientContactForm';
+import {DriveControls} from './DriveControls';
 import {
+  DEFAULT_GOOGLE_DRIVE_FOLDER_URL,
   api,
   broadcastWorkspaceChange,
   businessDate,
+  clearCachedProfilePhotos,
   clearOtpChallenge,
   date,
   dateTimeIst,
   ensureFreshSession,
+  fetchProfilePhotoUrl,
   getSessionStorageScope,
   hasStoredAuthSession,
   isAuthRejectionError,
   isTransientNetworkError,
   logout,
   money,
+  readCachedProfilePhotoUrl,
   readSessionIdentity,
   rpc,
   rpcRead,
@@ -282,9 +287,11 @@ export default function App() {
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [driveUrl, setDriveUrl] = useState(() => {
     try {
-      return typeof window !== 'undefined' ? window.localStorage.getItem('velmurugan-drive-url') || '' : '';
+      const saved =
+        typeof window !== 'undefined' ? window.localStorage.getItem('velmurugan-drive-url') || '' : '';
+      return saved.trim() || DEFAULT_GOOGLE_DRIVE_FOLDER_URL;
     } catch {
-      return '';
+      return DEFAULT_GOOGLE_DRIVE_FOLDER_URL;
     }
   });
   const [archiveDownloaded, setArchiveDownloaded] = useState(false);
@@ -719,7 +726,8 @@ export default function App() {
     try {
       if (typeof window !== 'undefined') window.localStorage.removeItem('velmurugan-drive-url');
     } catch {}
-    setDriveUrl('');
+    setDriveUrl(DEFAULT_GOOGLE_DRIVE_FOLDER_URL);
+    void clearCachedProfilePhotos();
     resetPrivate();
     setProfile(null);
     profileRef.current = null;
@@ -928,6 +936,48 @@ export default function App() {
       notify('Google Drive authorization expired or was declined. Start again from Settings.');
     }
   }, [driveCallbackStatus, canEnterWorkspace, owner, profile?.is_primary]);
+
+  const activeClientId = !owner && canEnterWorkspace ? data.clients[0]?.id : undefined;
+  useEffect(() => {
+    if (!activeClientId) return;
+    let active = true;
+    const createdUrls: string[] = [];
+    readCachedProfilePhotoUrl(activeClientId)
+      .then(cachedUrl => {
+        if (!active) {
+          if (cachedUrl) URL.revokeObjectURL(cachedUrl);
+          return;
+        }
+        if (cachedUrl) {
+          createdUrls.push(cachedUrl);
+          setClientProfilePhotoUrl(prev => {
+            if (prev && prev !== cachedUrl) URL.revokeObjectURL(prev);
+            return cachedUrl;
+          });
+        }
+      })
+      .catch(() => {});
+
+    fetchProfilePhotoUrl(activeClientId)
+      .then(url => {
+        if (!active) {
+          if (url) URL.revokeObjectURL(url);
+          return;
+        }
+        if (url) {
+          createdUrls.push(url);
+          setClientProfilePhotoUrl(prev => {
+            if (prev && prev !== url) URL.revokeObjectURL(prev);
+            return url;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      for (const u of createdUrls) URL.revokeObjectURL(u);
+    };
+  }, [activeClientId]);
 
 
   useEffect(() => {
@@ -3011,19 +3061,19 @@ export default function App() {
                             <strong className="drive-connector-title">Google Drive &amp; Profile Photo Storage</strong>
                           </div>
                           {profile?.is_primary ? (
-                            <p className="muted">Google Drive connection is awaiting setup.</p>
+                            <DriveControls connect connectedNotice={driveConnectedNotice} />
                           ) : (
                             <p className="muted" style={{fontSize: 12, margin: 0}}>
                               Reserved for the Primary Administrator. Co-financer accounts cannot authorize the Google Drive connector.
                             </p>
                           )}
                           <p className="muted" style={{fontSize: 12, lineHeight: 1.5, margin: 0}}>
-                            Connecting Google Drive authorizes borrower profile photo uploads directly to your configured Drive folder. For full ledger backups, download the executive DOCX archive or JSON ledger above and save a copy to your destination folder.
+                            Default Google Drive storage folder is permanently configured in Git and Cloudflare so deployments keep this link and your connection intact. Client photos and documents are organized into separate subfolders by Customer ID.
                           </p>
                           <div className="drive-connector-input-row">
                             <input
                               type="url"
-                              placeholder="Destination reference (e.g. https://drive.google.com/drive/folders/...)"
+                              placeholder={DEFAULT_GOOGLE_DRIVE_FOLDER_URL}
                               value={driveUrl}
                               onChange={e => {
                                 const val = e.target.value;
@@ -3035,6 +3085,14 @@ export default function App() {
                               }}
                               aria-label="Google Drive backup folder URL reference"
                             />
+                            <a
+                              href={driveUrl.trim() || DEFAULT_GOOGLE_DRIVE_FOLDER_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="button secondary small"
+                            >
+                              Open folder
+                            </a>
                           </div>
                         </div>
                       </div>
@@ -8096,7 +8154,13 @@ function BorrowerProfileView({
         </button>
         {openSection === 'photo' && (
           <div className="bp-drawer">
-            <p className="muted">Profile photo uploads are awaiting Google Drive setup.</p>
+            <DriveControls
+              mode="photo"
+              onUploaded={blobUrl => {
+                onPhotoUploaded(blobUrl);
+                notify('Profile photo updated.');
+              }}
+            />
           </div>
         )}
 
@@ -8115,7 +8179,7 @@ function BorrowerProfileView({
         </button>
         {openSection === 'document' && (
           <div className="bp-drawer">
-            <p className="muted">Document uploads are awaiting Google Drive setup.</p>
+            <DriveControls mode="document" />
           </div>
         )}
 

@@ -540,6 +540,327 @@ export async function rpcRead<T = unknown>(
   }, true);
 }
 
+export const DEFAULT_GOOGLE_DRIVE_FOLDER_ID = '1WmV0q_u4AwQ0rk1Qtp_vq6-PUaa72sy7';
+export const DEFAULT_GOOGLE_DRIVE_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1WmV0q_u4AwQ0rk1Qtp_vq6-PUaa72sy7';
+export const DRIVE_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+export const DRIVE_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+
+export type GoogleDriveStatus = {
+  configured: boolean;
+  hasStoredToken: boolean;
+  connected: boolean;
+  folderId: string;
+  folderUrl: string;
+};
+
+/**
+ * Inspects leading file bytes to verify JPEG (FF D8 FF) or PNG (89 50 4E 47 0D 0A 1A 0A),
+ * matching the server-side Worker validation in worker/drive.js.
+ */
+export function detectPhotoImageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | null {
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return 'image/jpeg';
+  }
+  const pngSig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length >= pngSig.length && pngSig.every((v, i) => bytes[i] === v)) {
+    return 'image/png';
+  }
+  return null;
+}
+
+export async function validateProfilePhotoFile(
+  file: Blob | null | undefined
+): Promise<'image/jpeg' | 'image/png'> {
+  if (!file || file.size <= 0) {
+    throw new FinanceError('Choose a JPEG or PNG photo.', 400);
+  }
+  if (file.size > DRIVE_PHOTO_MAX_BYTES) {
+    throw new FinanceError('Choose a photo under 5 MB.', 413);
+  }
+  const headerBuf = await file.slice(0, 12).arrayBuffer();
+  const detected = detectPhotoImageType(new Uint8Array(headerBuf));
+  if (!detected) {
+    throw new FinanceError('Choose a JPEG or PNG photo.', 415);
+  }
+  return detected;
+}
+
+export function detectDocumentType(
+  bytes: Uint8Array
+): 'application/pdf' | 'image/jpeg' | 'image/png' | null {
+  if (
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  ) {
+    return 'application/pdf';
+  }
+  return detectPhotoImageType(bytes);
+}
+
+export async function validateProfileDocumentFile(
+  file: Blob | null | undefined
+): Promise<'application/pdf' | 'image/jpeg' | 'image/png'> {
+  if (!file || file.size <= 0) {
+    throw new FinanceError('Choose a PDF, JPEG, or PNG document.', 400);
+  }
+  if (file.size > DRIVE_DOCUMENT_MAX_BYTES) {
+    throw new FinanceError('Choose a document under 10 MB.', 413);
+  }
+  const headerBuf = await file.slice(0, 12).arrayBuffer();
+  const detected = detectDocumentType(new Uint8Array(headerBuf));
+  if (!detected) {
+    throw new FinanceError('Choose a PDF, JPEG, or PNG document.', 415);
+  }
+  return detected;
+}
+
+export async function fetchGoogleDriveStatus(): Promise<GoogleDriveStatus | null> {
+  const {session} = await ensureFreshSession(false);
+  if (!session?.access_token) return null;
+  const runOnce = async (token: string) => {
+    const response = await fetchWithTimeout(
+      '/api/google-drive/status',
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {Authorization: 'Bearer ' + token}
+      },
+      15000
+    );
+    const raw = await response.text();
+    let parsed: Record<string, unknown> = {};
+    if (raw) {
+      try {
+        parsed = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        parsed = {};
+      }
+    }
+    return {ok: response.ok, status: response.status, data: parsed};
+  };
+  let res = await runOnce(session.access_token);
+  if (res.status === 401) {
+    const {session: refreshed} = await ensureFreshSession(true);
+    if (refreshed?.access_token && refreshed.access_token !== session.access_token) {
+      res = await runOnce(refreshed.access_token);
+    }
+  }
+  if (!res.ok) return null;
+  return {
+    configured: Boolean(res.data.configured),
+    hasStoredToken: Boolean(res.data.hasStoredToken),
+    connected: Boolean(res.data.connected),
+    folderId:
+      typeof res.data.folderId === 'string' && res.data.folderId
+        ? res.data.folderId
+        : DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+    folderUrl:
+      typeof res.data.folderUrl === 'string' && res.data.folderUrl
+        ? res.data.folderUrl
+        : DEFAULT_GOOGLE_DRIVE_FOLDER_URL
+  };
+}
+
+async function postDriveEndpoint(
+  path: '/api/google-drive/connect' | '/api/google-drive/photo' | '/api/google-drive/document',
+  init: {
+    body?: BodyInit;
+    contentType?: string;
+    extraHeaders?: Record<string, string>;
+    timeoutMs?: number;
+  } = {}
+): Promise<Record<string, unknown>> {
+  const {session, error} = await ensureFreshSession(false);
+  if (!session?.access_token) {
+    if (error && isTransientNetworkError(error)) {
+      throw new FinanceError('Unable to reach server. Check your connection and try again.', 503);
+    }
+    throw new FinanceError('Sign in again to continue.', 401);
+  }
+
+  const runOnce = async (token: string) => {
+    const headers: Record<string, string> = {
+      Authorization: 'Bearer ' + token,
+      ...(init.extraHeaders || {})
+    };
+    if (init.contentType) {
+      headers['Content-Type'] = init.contentType;
+    }
+    const response = await fetchWithTimeout(
+      path,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: init.body
+      },
+      init.timeoutMs ?? 30000
+    );
+    const raw = await response.text();
+    let parsed: Record<string, unknown> = {};
+    if (raw) {
+      try {
+        parsed = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        parsed = {};
+      }
+    }
+    return {ok: response.ok, status: response.status, data: parsed};
+  };
+
+  let token = session.access_token;
+  let res = await runOnce(token);
+  if (res.status === 401) {
+    const {session: refreshed} = await ensureFreshSession(true);
+    if (refreshed?.access_token && refreshed.access_token !== token) {
+      res = await runOnce(refreshed.access_token);
+    }
+  }
+
+  if (!res.ok) {
+    const msg =
+      typeof res.data.message === 'string' && res.data.message
+        ? res.data.message
+        : res.status >= 500
+        ? 'Drive request failed. Try again or contact the administrator.'
+        : 'Drive request could not be completed.';
+    throw new FinanceError(msg, res.status);
+  }
+  return res.data;
+}
+
+export async function connectGoogleDrive(): Promise<{url: string}> {
+  const data = await postDriveEndpoint('/api/google-drive/connect', {timeoutMs: 25000});
+  const rawUrl = typeof data.url === 'string' ? data.url : '';
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new FinanceError('Invalid Google authorization URL.', 502);
+  }
+  if (parsed.origin !== 'https://accounts.google.com') {
+    throw new FinanceError('Invalid Google authorization URL.', 502);
+  }
+  return {url: parsed.toString()};
+}
+
+export async function uploadProfilePhoto(
+  file: Blob
+): Promise<{message: string; mimeType: 'image/jpeg' | 'image/png'; size: number}> {
+  const mimeType = await validateProfilePhotoFile(file);
+  const data = await postDriveEndpoint('/api/google-drive/photo', {
+    body: file,
+    contentType: mimeType,
+    timeoutMs: 45000
+  });
+  const message =
+    typeof data.message === 'string' && data.message
+      ? data.message
+      : 'Photo uploaded.';
+  return {message, mimeType, size: file.size};
+}
+
+export async function uploadProfileDocument(
+  file: Blob,
+  docLabel?: string
+): Promise<{
+  message: string;
+  mimeType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  size: number;
+}> {
+  const mimeType = await validateProfileDocumentFile(file);
+  const cleanLabel = (docLabel || '').trim().slice(0, 40);
+  const data = await postDriveEndpoint('/api/google-drive/document', {
+    body: file,
+    contentType: mimeType,
+    extraHeaders: cleanLabel ? {'X-Document-Name': cleanLabel} : undefined,
+    timeoutMs: 60000
+  });
+  const message =
+    typeof data.message === 'string' && data.message
+      ? data.message
+      : 'Document uploaded.';
+  return {message, mimeType, size: file.size};
+}
+
+const PROFILE_PHOTO_CACHE = 'velmurugan-client-media-v1';
+
+function photoCacheKey(clientId: string): string {
+  return '/api/google-drive/photo?client=' + encodeURIComponent(clientId);
+}
+
+export async function readCachedProfilePhotoUrl(clientId: string): Promise<string | null> {
+  if (typeof window === 'undefined' || !('caches' in window) || !clientId) return null;
+  try {
+    const cache = await window.caches.open(PROFILE_PHOTO_CACHE);
+    const match = await cache.match(photoCacheKey(clientId));
+    if (!match) return null;
+    const blob = await match.blob();
+    return blob.size ? URL.createObjectURL(blob) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeCachedProfilePhoto(clientId: string, blob: Blob): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window) || !clientId || !blob.size) return;
+  try {
+    const cache = await window.caches.open(PROFILE_PHOTO_CACHE);
+    await cache.put(
+      photoCacheKey(clientId),
+      new Response(blob, {
+        headers: {'Content-Type': blob.type || 'image/jpeg'}
+      })
+    );
+  } catch {}
+}
+
+export async function clearCachedProfilePhotos(): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    await window.caches.delete(PROFILE_PHOTO_CACHE);
+  } catch {}
+}
+
+export async function fetchProfilePhotoUrl(clientId?: string): Promise<string | null> {
+  const {session} = await ensureFreshSession(false);
+  if (!session?.access_token) return null;
+  const runOnce = (token: string) =>
+    fetchWithTimeout(
+      '/api/google-drive/photo',
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {Authorization: 'Bearer ' + token}
+      },
+      25000
+    );
+  let res = await runOnce(session.access_token);
+  if (res.status === 401) {
+    const {session: refreshed} = await ensureFreshSession(true);
+    if (refreshed?.access_token && refreshed.access_token !== session.access_token) {
+      res = await runOnce(refreshed.access_token);
+    }
+  }
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  if (!blob.size) return null;
+  if (clientId) {
+    void writeCachedProfilePhoto(clientId, blob);
+  }
+  return URL.createObjectURL(blob);
+}
+
 export function broadcastWorkspaceChange() {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
   try {

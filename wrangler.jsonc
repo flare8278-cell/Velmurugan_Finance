@@ -2,7 +2,18 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "velmurugan-finance",
   "compatibility_date": "2026-11-06",
-  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  "main": "worker/drive.js",
+  "kv_namespaces": [{"binding": "DRIVE_CONNECTION", "id": "d5fb38093693460db7d35ad0a891baae"}],
+  "vars": {
+    "GOOGLE_DRIVE_CLIENT_ID": "477815631882-cppnm2469r7opnqpsq77ugp8f2m4gif4.apps.googleusercontent.com",
+    "GOOGLE_DRIVE_FOLDER_ID": "1WmV0q_u4AwQ0rk1Qtp_vq6-PUaa72sy7"
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/google-drive/*"]
+  },
   "workers_dev": true,
   "preview_urls": false
 }
