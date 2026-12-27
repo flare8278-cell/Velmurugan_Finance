@@ -1,9 +1,9 @@
 import {useEffect, useState} from 'react';
 import './logo-splash.css';
 
-const SPLASH_HOLD_MS = 1650;
-const SPLASH_FADE_MS = 480;
-const SPLASH_REDUCED_HOLD_MS = 550;
+const SPLASH_HOLD_MS = 4000;
+const SPLASH_FADE_MS = 650;
+const SPLASH_REDUCED_HOLD_MS = 900;
 
 export function LogoSplash() {
   const [phase, setPhase] = useState<'enter' | 'exit' | 'done'>('enter');
@@ -114,6 +114,7 @@ export function LogoSplash() {
 
         <div className="vc-splash-wordmark">
           <span className="vc-splash-title">Velmurugan Capital</span>
+          <span className="vc-splash-rule" aria-hidden="true" />
         </div>
       </div>
     </div>
