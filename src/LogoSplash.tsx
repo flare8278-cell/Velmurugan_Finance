@@ -5,32 +5,39 @@ const SPLASH_HOLD_MS = 5000;
 const SPLASH_FADE_MS = 550;
 
 /**
- * Exact normalized 320x180 path traced from the approved 5s reference clip
+ * Exact normalized 320x180 paths traced from the approved 5s reference clip
  * (omitting the lower-right generator badge):
- * - enters near (54, 0) at ~0.38s
- * - sweeps diagonally past (73, 31) [0.5s] and (127, 123) [0.75s]
- * - curls clockwise/loop around bottom (165, 162) -> (181, 139) -> (155, 122) -> (167, 143) [~0.88–1.15s]
- * - shoots up-right past (206, 87) [1.25s] to (228, 41) [1.38s]
- * - wraps over top-right lime tip (209, 30) [1.46s] -> (186, 50) [1.54s] into the right arm
+ * - TRACER_PATH_D: thin electric-blue -> cyan streak entering (58, 0) at ~0.36s,
+ *   sweeping past (74, 32) [0.5s] and (128, 125) [0.75s], curling clockwise at
+ *   (164, 162) -> (180, 146) -> (168, 129) [1.0s]
+ * - TRACER_EXIT_PATH_D: single clean cyan -> mint -> lime continuation around
+ *   the bottom and straight up-right past (203, 91) [1.25s] over top-right tip
+ *   (220, 27) -> (192, 42) [1.50s] so zero stray diagonal line remains inside V.
  */
 const TRACER_PATH_D =
-  'M 54 0 L 128 125 C 145 153 162 162 175 160 C 187 158 189 140 179 128 C 169 116 150 120 148 134 C 146 147 162 150 176 131 C 192 108 212 75 226 46 C 231 35 225 27 212 28 C 199 29 187 43 176 62';
+  'M 58 0 L 128 125 C 141 148 156 163 167 161 C 178 159 183 144 174 132 C 166 121 148 121 140 132 C 132 143 139 158 155 157 C 166 156 177 146 186 130';
+
+const TRACER_EXIT_PATH_D =
+  'M 155 157 C 166 156 177 143 189 122 L 222 62 C 231 44 227 28 214 27 C 204 26 196 34 191 44';
 
 /**
- * Transient cyan/emerald horizontal teardrop looping ribbon (matching 1.25s–2.05s)
- * that contracts upward cleanly into the bottom V fold.
+ * Single continuous teal/emerald ribbon loop (matching 1.20s–2.24s):
+ * anchored inside the bottom V fold, curving low (y≈142–148) right across
+ * the emerging wordmark through 2.00s with NO floating tail cap, then pulling
+ * cleanly along the outer right edge into the finished V by 2.24s.
  */
 const LOWER_LOOP_PATH_D =
-  'M 148 104 C 138 117 137 134 146 143 C 155 152 172 147 177 134 C 181 124 173 116 162 119 C 150 122 146 136 154 144 C 162 151 174 146 181 133 L 194 104';
+  'M 159 102 C 156 112 146 116 138 122 C 129 129 129 142 137 146 C 146 151 160 146 170 135 C 179 125 188 109 196 94 L 209 69';
 
 /**
- * Transient curved right-tip whip seen in the reference clip around 1.45s–2.25s
- * that straightens/tucks neatly into the top-right edge of the finished V.
+ * Seamless thin curved lime outer-right ribbon whip (1.46s–2.44s) continuing
+ * straight up from LOWER_LOOP_PATH_D along the right edge and curling delicately
+ * over the top-right corner before tucking neatly into the finished V edge.
  */
 const RIGHT_WHIP_PATH_D =
-  'M 164 102 L 197 46 C 204 34 218 28 224 35 C 229 41 224 54 213 69 L 192 98';
+  'M 209 69 C 221 48 224 34 217 29 C 211 25 201 31 194 42';
 
-/** Final V geometry measured at t=2.5s (320x180 viewBox: x=117..204, y=43..104)
+/** Final V geometry measured at t=2.5s (320x180 viewBox: x=117..203, y=43..104)
  * Clean rounded bottom fold with zero overhanging corners.
  */
 const LEFT_ARM_D =
@@ -48,11 +55,27 @@ const easeInOutCubic = (x: number) =>
   x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const easeOutQuart = (x: number) => 1 - Math.pow(1 - x, 4);
 
+const interpolateAnchors = (sec: number, anchors: ReadonlyArray<[number, number]>) => {
+  if (sec <= anchors[0][0]) return anchors[0][1];
+  if (sec >= anchors[anchors.length - 1][0]) return anchors[anchors.length - 1][1];
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const [t0, u0] = anchors[i];
+    const [t1, u1] = anchors[i + 1];
+    if (sec >= t0 && sec <= t1) {
+      return u0 + ((sec - t0) / (t1 - t0)) * (u1 - u0);
+    }
+  }
+  return anchors[anchors.length - 1][1];
+};
+
 export function LogoSplash() {
   const [phase, setPhase] = useState<'enter' | 'exit' | 'done'>('enter');
 
+  const tracerGlowRef = useRef<SVGPathElement | null>(null);
   const tracerBaseRef = useRef<SVGPathElement | null>(null);
   const tracerCoreRef = useRef<SVGPathElement | null>(null);
+  const tracerExitGlowRef = useRef<SVGPathElement | null>(null);
+  const tracerExitCoreRef = useRef<SVGPathElement | null>(null);
   const tracerHeadRef = useRef<SVGGElement | null>(null);
   const tracerHaloRef = useRef<SVGCircleElement | null>(null);
   const leftGroupRef = useRef<SVGGElement | null>(null);
@@ -60,31 +83,55 @@ export function LogoSplash() {
   const foldPathRef = useRef<SVGPathElement | null>(null);
   const loopGroupRef = useRef<SVGGElement | null>(null);
   const loopPathRef = useRef<SVGPathElement | null>(null);
+  const loopEdgeRef = useRef<SVGPathElement | null>(null);
   const rightGroupRef = useRef<SVGGElement | null>(null);
   const rightClipRectRef = useRef<SVGRectElement | null>(null);
   const whipGroupRef = useRef<SVGGElement | null>(null);
+  const whipGlowRef = useRef<SVGPathElement | null>(null);
   const whipPathRef = useRef<SVGPathElement | null>(null);
   const wordmarkRef = useRef<SVGTextElement | null>(null);
   const ruleRef = useRef<SVGRectElement | null>(null);
   const sheenRectRef = useRef<SVGRectElement | null>(null);
 
   useEffect(() => {
+    const tracerGlow = tracerGlowRef.current;
     const tracerPath = tracerBaseRef.current;
     const tracerCore = tracerCoreRef.current;
+    const tracerExitGlow = tracerExitGlowRef.current;
+    const tracerExitCore = tracerExitCoreRef.current;
     const loopPath = loopPathRef.current;
+    const loopEdge = loopEdgeRef.current;
+    const whipGlow = whipGlowRef.current;
     const whipPath = whipPathRef.current;
+
     const totalLen = tracerPath ? tracerPath.getTotalLength() : 0;
+    const exitLen = tracerExitGlow ? tracerExitGlow.getTotalLength() : 0;
     const loopLen = loopPath ? loopPath.getTotalLength() : 0;
     const whipLen = whipPath ? whipPath.getTotalLength() : 0;
 
+    if (tracerGlow && totalLen > 0) {
+      tracerGlow.style.strokeDasharray = `${totalLen} ${totalLen * 2}`;
+    }
     if (tracerPath && totalLen > 0) {
-      tracerPath.style.strokeDasharray = `${totalLen * 0.28} ${totalLen * 2}`;
+      tracerPath.style.strokeDasharray = `${totalLen} ${totalLen * 2}`;
     }
     if (tracerCore && totalLen > 0) {
-      tracerCore.style.strokeDasharray = `${totalLen * 0.16} ${totalLen * 2}`;
+      tracerCore.style.strokeDasharray = `${totalLen} ${totalLen * 2}`;
+    }
+    if (tracerExitGlow && exitLen > 0) {
+      tracerExitGlow.style.strokeDasharray = `${exitLen} ${exitLen * 2}`;
+    }
+    if (tracerExitCore && exitLen > 0) {
+      tracerExitCore.style.strokeDasharray = `${exitLen} ${exitLen * 2}`;
     }
     if (loopPath && loopLen > 0) {
       loopPath.style.strokeDasharray = `${loopLen} ${loopLen * 2}`;
+    }
+    if (loopEdge && loopLen > 0) {
+      loopEdge.style.strokeDasharray = `${loopLen} ${loopLen * 2}`;
+    }
+    if (whipGlow && whipLen > 0) {
+      whipGlow.style.strokeDasharray = `${whipLen} ${whipLen * 2}`;
     }
     if (whipPath && whipLen > 0) {
       whipPath.style.strokeDasharray = `${whipLen} ${whipLen * 2}`;
@@ -96,136 +143,236 @@ export function LogoSplash() {
     let finished = false;
 
     const renderAt = (sec: number) => {
-      // 1) Luminous tracer streak matched to exact reference timestamps:
-      //    0.36s enters (54,0) -> 0.50s (73,31) -> 0.75s (127,123) -> 1.00s bottom curl
-      //    -> 1.25s shoots up-right -> 1.50s wraps right lime tip -> fades by 1.92s
-      if (tracerPath && tracerCore && totalLen > 0) {
-        const anchors: ReadonlyArray<[number, number]> = [
+      let headX = 0;
+      let headY = 0;
+      let headOp = 0;
+
+      // 1a) Early electric-blue -> cyan diagonal tracer with LONG, THIN fading tail
+      //     (reaches all the way back to (58, 0) at 1.00s, lingers faint at 1.25s, gone by 1.48s)
+      if (tracerGlow && tracerPath && tracerCore && totalLen > 0) {
+        const headU = interpolateAnchors(sec, [
           [0.36, 0.0],
-          [0.5, 0.09],
-          [0.75, 0.3],
-          [1.0, 0.52],
-          [1.25, 0.73],
-          [1.5, 0.9],
-          [1.72, 1.0],
-          [1.92, 1.0]
-        ];
-        let headU = 0;
-        if (sec <= anchors[0][0]) {
-          headU = 0;
-        } else if (sec >= anchors[anchors.length - 1][0]) {
-          headU = 1;
-        } else {
-          for (let i = 0; i < anchors.length - 1; i++) {
-            const [t0, u0] = anchors[i];
-            const [t1, u1] = anchors[i + 1];
-            if (sec >= t0 && sec <= t1) {
-              headU = u0 + ((sec - t0) / (t1 - t0)) * (u1 - u0);
-              break;
-            }
-          }
-        }
+          [0.5, 0.14],
+          [0.75, 0.42],
+          [1.0, 0.65],
+          [1.16, 0.84],
+          [1.25, 0.92],
+          [1.42, 1.0]
+        ]);
+        const tailU = interpolateAnchors(sec, [
+          [0.36, 0.0],
+          [1.0, 0.0],
+          [1.1, 0.02],
+          [1.25, 0.09],
+          [1.38, 0.56],
+          [1.48, 1.0]
+        ]);
         const headDist = headU * totalLen;
-        const traceVis =
+        const tailDist = Math.min(headDist, tailU * totalLen);
+        const segLen = Math.max(0, headDist - tailDist);
+
+        // Keep early blue tail bright through 1.05s, softening smoothly into the loop at 1.25s–1.46s
+        const vis =
           sec < 0.36
             ? 0
-            : sec < 1.56
+            : sec < 1.08
               ? 1
-              : 1 - easeOutCubic(range(sec, 1.56, 1.92));
+              : 1 - easeInOutCubic(range(sec, 1.08, 1.46));
 
-        // Sleek long electric comet tail early, tapering cleanly after the curl
-        const trailFactor =
-          sec < 1.05
-            ? 0.44
-            : 0.44 - 0.24 * easeInOutCubic(range(sec, 1.05, 1.88));
-        const coreFactor = trailFactor * 0.58;
-        const dashTrail = Math.max(8, totalLen * trailFactor);
-        const dashCore = Math.max(4, totalLen * coreFactor);
+        const coreStart = Math.max(tailDist, headDist - Math.min(segLen, totalLen * 0.56));
+        const coreLen = Math.max(0, headDist - coreStart);
 
-        tracerPath.style.strokeDasharray = `${dashTrail} ${totalLen * 2}`;
-        tracerPath.style.strokeDashoffset = `${dashTrail - headDist}`;
-        tracerPath.setAttribute('opacity', (traceVis * 0.72).toFixed(3));
+        // Outer soft blue halo (fading full-length tail)
+        tracerGlow.style.strokeDasharray = `${segLen} ${totalLen * 2}`;
+        tracerGlow.style.strokeDashoffset = `${-tailDist}`;
+        tracerGlow.setAttribute('opacity', (vis * 0.42).toFixed(3));
 
-        tracerCore.style.strokeDasharray = `${dashCore} ${totalLen * 2}`;
-        tracerCore.style.strokeDashoffset = `${dashCore - headDist}`;
-        tracerCore.setAttribute('opacity', traceVis.toFixed(3));
+        // Sleek thin electric blue-cyan body
+        tracerPath.style.strokeDasharray = `${segLen} ${totalLen * 2}`;
+        tracerPath.style.strokeDashoffset = `${-tailDist}`;
+        tracerPath.setAttribute('opacity', (vis * 0.95).toFixed(3));
 
-        if (tracerHeadRef.current) {
-          if (traceVis > 0.02) {
-            const pt = tracerPath.getPointAtLength(Math.min(totalLen, Math.max(0, headDist)));
-            tracerHeadRef.current.setAttribute(
-              'transform',
-              `translate(${pt.x.toFixed(2)} ${pt.y.toFixed(2)})`
-            );
-            tracerHeadRef.current.setAttribute('opacity', traceVis.toFixed(3));
-            if (tracerHaloRef.current) {
-              const haloScale = 0.9 + 0.2 * Math.sin(sec * 16);
-              tracerHaloRef.current.setAttribute('r', (6.2 * haloScale).toFixed(2));
-            }
-          } else {
-            tracerHeadRef.current.setAttribute('opacity', '0');
-          }
+        // Ultra-crisp white-cyan hot core near the leading half
+        tracerCore.style.strokeDasharray = `${coreLen} ${totalLen * 2}`;
+        tracerCore.style.strokeDashoffset = `${-coreStart}`;
+        tracerCore.setAttribute('opacity', (vis * 0.92).toFixed(3));
+
+        if (sec >= 0.36 && sec <= 1.22) {
+          const pt = tracerPath.getPointAtLength(Math.min(totalLen, Math.max(0, headDist)));
+          headX = pt.x;
+          headY = pt.y;
+          headOp = 1;
         }
       }
 
-      // 2) Left cobalt-to-teal ribbon: starts floating near y=30 at ~1.12s, unrolls down to fold by 1.62s, settles to y=43 by 2.28s
+      // 1b) Cyan -> mint -> lime up-right exit streak (1.16s–1.68s) with zero stray line across V
+      if (tracerExitGlow && tracerExitCore && exitLen > 0) {
+        const exitHeadU = interpolateAnchors(sec, [
+          [1.14, 0.0],
+          [1.25, 0.36],
+          [1.38, 0.68],
+          [1.5, 0.92],
+          [1.62, 1.0]
+        ]);
+        const exitTailU = interpolateAnchors(sec, [
+          [1.14, 0.0],
+          [1.32, 0.05],
+          [1.46, 0.38],
+          [1.6, 0.72],
+          [1.74, 1.0]
+        ]);
+        const eHead = exitHeadU * exitLen;
+        const eTail = Math.min(eHead, exitTailU * exitLen);
+        const eSeg = Math.max(0, eHead - eTail);
+        const eVis =
+          sec < 1.14
+            ? 0
+            : sec < 1.52
+              ? clamp01(range(sec, 1.14, 1.22))
+              : 1 - easeOutCubic(range(sec, 1.52, 1.74));
+
+        tracerExitGlow.style.strokeDasharray = `${eSeg} ${exitLen * 2}`;
+        tracerExitGlow.style.strokeDashoffset = `${-eTail}`;
+        tracerExitGlow.setAttribute('opacity', (eVis * 0.45).toFixed(3));
+
+        tracerExitCore.style.strokeDasharray = `${eSeg} ${exitLen * 2}`;
+        tracerExitCore.style.strokeDashoffset = `${-eTail}`;
+        tracerExitCore.setAttribute('opacity', eVis.toFixed(3));
+
+        if (sec > 1.22 && sec <= 1.58) {
+          const pt = tracerExitCore.getPointAtLength(Math.min(exitLen, Math.max(0, eHead)));
+          headX = pt.x;
+          headY = pt.y;
+          headOp = eVis;
+        }
+      }
+
+      if (tracerHeadRef.current) {
+        if (headOp > 0.02) {
+          tracerHeadRef.current.setAttribute(
+            'transform',
+            `translate(${headX.toFixed(2)} ${headY.toFixed(2)})`
+          );
+          tracerHeadRef.current.setAttribute('opacity', headOp.toFixed(3));
+          if (tracerHaloRef.current) {
+            const haloScale = 0.88 + 0.14 * Math.sin(sec * 16);
+            tracerHaloRef.current.setAttribute('r', (4.6 * haloScale).toFixed(2));
+          }
+        } else {
+          tracerHeadRef.current.setAttribute('opacity', '0');
+        }
+      }
+
+      // 2) Left cobalt-to-teal ribbon: stub matches x=108..140, y=32..66 at 1.25s,
+      //    reaches bottom fold by 1.54s, settles subtly downward to y=43 by 2.38s
       if (leftGroupRef.current && leftClipRectRef.current) {
-        const lDraw = easeOutCubic(range(sec, 1.12, 1.62));
-        const lSettle = easeInOutCubic(range(sec, 1.25, 2.28));
-        const lOpacity = sec < 1.12 ? 0 : clamp01(range(sec, 1.12, 1.24));
-        const offsetY = (1 - lSettle) * -12;
-        const offsetX = (1 - lSettle) * -6;
-        const clipHeight = 72 * lDraw;
+        const lDraw = easeOutCubic(range(sec, 1.15, 1.56));
+        const lSettle = easeInOutCubic(range(sec, 1.22, 2.38));
+        const lOpacity = sec < 1.15 ? 0 : clamp01(range(sec, 1.15, 1.23));
+        const offsetY = (1 - lSettle) * -10;
+        const offsetX = (1 - lSettle) * -6.5;
+        const clipHeight = 72 * (0.28 + 0.72 * lDraw);
 
         leftGroupRef.current.setAttribute('opacity', lOpacity.toFixed(3));
         leftGroupRef.current.setAttribute(
           'transform',
           `translate(${offsetX.toFixed(2)} ${offsetY.toFixed(2)})`
         );
-        leftClipRectRef.current.setAttribute('y', '38');
+        leftClipRectRef.current.setAttribute('y', '40');
         leftClipRectRef.current.setAttribute('height', clipHeight.toFixed(2));
       }
 
-      // 3) Transient teal/emerald lower ribbon loop: emerges 1.18s..1.48s, contracts upward into V vertex by 2.24s
-      if (loopGroupRef.current && loopPath && loopLen > 0) {
-        const loopIn = easeOutCubic(range(sec, 1.16, 1.48));
-        const loopRetract = easeInOutCubic(range(sec, 1.68, 2.24));
-        const loopOpacity =
-          sec < 1.16
-            ? 0
-            : sec < 1.68
-              ? clamp01(range(sec, 1.16, 1.32))
-              : 1 - easeInOutCubic(range(sec, 1.88, 2.24));
+      // 3) Single clean lower teal/emerald loop ribbon:
+      //    draws smoothly 1.18s..1.52s, stays tucked inside V fold and LOW (y≈142)
+      //    across the emerging wordmark through 2.00s (no floating tail cap),
+      //    then glides cleanly forward along the curve into the right arm by 2.24s.
+      if (loopGroupRef.current && loopPath && loopEdge && loopLen > 0) {
+        const loopEndU = interpolateAnchors(sec, [
+          [1.18, 0.0],
+          [1.25, 0.3],
+          [1.38, 0.68],
+          [1.5, 0.96],
+          [1.6, 1.0],
+          [2.24, 1.0]
+        ]);
+        const loopStartU = interpolateAnchors(sec, [
+          [1.18, 0.0],
+          [1.25, 0.1],
+          [1.5, 0.12],
+          [1.75, 0.0],
+          [2.02, 0.0],
+          [2.12, 0.34],
+          [2.2, 0.72],
+          [2.26, 1.0]
+        ]);
+        const segStart = loopStartU * loopLen;
+        const segEnd = Math.max(segStart, loopEndU * loopLen);
+        const visLen = segEnd - segStart;
 
-        const visibleLen = loopLen * loopIn * (1 - loopRetract * 0.92);
-        const startOffset = loopRetract * loopLen * 0.42;
-        loopPath.style.strokeDasharray = `${Math.max(0, visibleLen)} ${loopLen * 2}`;
-        loopPath.style.strokeDashoffset = `${-startOffset}`;
-        // Contract gently upward into the bottom V fold
-        const pullY = -loopRetract * 34;
-        const pullScale = 1 - loopRetract * 0.36;
-        loopGroupRef.current.setAttribute('opacity', loopOpacity.toFixed(3));
+        const loopOp =
+          sec < 1.18
+            ? 0
+            : sec < 2.08
+              ? clamp01(range(sec, 1.18, 1.26))
+              : 1 - easeInOutCubic(range(sec, 2.08, 2.25));
+
+        // Subtle vertical settle holding loop low at y≈142 through 2.00s
+        const holdLift = interpolateAnchors(sec, [
+          [1.18, 4.0],
+          [1.5, 2.5],
+          [1.75, -2.5],
+          [2.0, -3.5],
+          [2.14, -7.0],
+          [2.25, -14.0]
+        ]);
+        const widthPx = interpolateAnchors(sec, [
+          [1.18, 5.2],
+          [1.5, 7.6],
+          [1.75, 6.8],
+          [2.0, 5.6],
+          [2.14, 3.8],
+          [2.25, 2.0]
+        ]);
+        const squeezeX = interpolateAnchors(sec, [
+          [1.18, 1.0],
+          [1.75, 1.0],
+          [2.0, 0.9],
+          [2.16, 0.74],
+          [2.25, 0.58]
+        ]);
+
+        loopPath.style.strokeDasharray = `${visLen} ${loopLen * 2}`;
+        loopPath.style.strokeDashoffset = `${-segStart}`;
+        loopPath.setAttribute('stroke-width', widthPx.toFixed(2));
+
+        // Soft glossy ribbon sheen instead of bright center wire
+        loopEdge.style.strokeDasharray = `${visLen} ${loopLen * 2}`;
+        loopEdge.style.strokeDashoffset = `${-segStart}`;
+        loopEdge.setAttribute('stroke-width', Math.max(1.2, widthPx * 0.42).toFixed(2));
+        loopEdge.setAttribute('opacity', '0.28');
+
+        loopGroupRef.current.setAttribute('opacity', loopOp.toFixed(3));
         loopGroupRef.current.setAttribute(
           'transform',
-          `translate(160 ${(104 + pullY).toFixed(2)}) scale(${(1 - loopRetract * 0.18).toFixed(3)} ${pullScale.toFixed(3)}) translate(-160 -104)`
+          `translate(160 ${(104 + holdLift).toFixed(2)}) scale(${squeezeX.toFixed(3)} 1) translate(-160 -104)`
         );
       }
 
       // 4) Subtle fold crease shadow inside finished V
       if (foldPathRef.current) {
         const foldIn = easeOutCubic(range(sec, 1.48, 2.15));
-        foldPathRef.current.setAttribute('opacity', (foldIn * 0.42).toFixed(3));
+        foldPathRef.current.setAttribute('opacity', (foldIn * 0.48).toFixed(3));
       }
 
-      // 5) Right emerald-to-lime ribbon: unrolls upward cleanly from vertex 1.52s..2.08s, settles by 2.32s
+      // 5) Right emerald-to-lime ribbon: unrolls upward cleanly from vertex 1.44s..1.98s, settles by 2.40s
       if (rightGroupRef.current && rightClipRectRef.current) {
-        const rDraw = easeOutQuart(range(sec, 1.52, 2.08));
-        const rSettle = easeInOutCubic(range(sec, 1.58, 2.32));
-        const rOpacity = sec < 1.52 ? 0 : clamp01(range(sec, 1.52, 1.66));
-        const clipH = 72 * rDraw;
+        const rDraw = easeOutQuart(range(sec, 1.44, 1.98));
+        const rSettle = easeInOutCubic(range(sec, 1.48, 2.4));
+        const rOpacity = sec < 1.44 ? 0 : clamp01(range(sec, 1.44, 1.56));
+        const clipH = 74 * rDraw;
         const clipY = 108 - clipH;
-        const offsetY = (1 - rSettle) * -6;
-        const offsetX = (1 - rSettle) * 5;
+        const offsetY = (1 - rSettle) * -5.5;
+        const offsetX = (1 - rSettle) * 4.0;
 
         rightGroupRef.current.setAttribute('opacity', rOpacity.toFixed(3));
         rightGroupRef.current.setAttribute(
@@ -236,37 +383,66 @@ export function LogoSplash() {
         rightClipRectRef.current.setAttribute('height', clipH.toFixed(2));
       }
 
-      // 6) Transient curved right-tip lime whip: flashes ~1.48s..2.26s and tucks into top-right edge
-      if (whipGroupRef.current && whipPath && whipLen > 0) {
-        const wIn = easeOutCubic(range(sec, 1.46, 1.72));
-        const wOut = easeInOutCubic(range(sec, 1.9, 2.26));
+      // 6) Seamless curved lime right whip: delicate ribbon arcing off top-right edge through 2.42s
+      if (whipGroupRef.current && whipGlow && whipPath && whipLen > 0) {
+        const wStartU = interpolateAnchors(sec, [
+          [1.46, 0.0],
+          [2.05, 0.0],
+          [2.25, 0.14],
+          [2.38, 0.56],
+          [2.46, 1.0]
+        ]);
+        const wEndU = interpolateAnchors(sec, [
+          [1.46, 0.0],
+          [1.58, 0.72],
+          [1.7, 1.0],
+          [2.46, 1.0]
+        ]);
+        const wStart = wStartU * whipLen;
+        const wSeg = Math.max(0, wEndU * whipLen - wStart);
         const wOp =
           sec < 1.46
             ? 0
-            : sec < 1.9
-              ? clamp01(range(sec, 1.46, 1.62))
-              : 1 - wOut;
-        const len = whipLen * wIn * (1 - wOut * 0.72);
-        whipPath.style.strokeDasharray = `${Math.max(0, len)} ${whipLen * 2}`;
-        whipPath.style.strokeDashoffset = '0';
-        whipGroupRef.current.setAttribute('opacity', (wOp * 0.92).toFixed(3));
+            : sec < 2.28
+              ? clamp01(range(sec, 1.46, 1.56))
+              : 1 - easeInOutCubic(range(sec, 2.28, 2.46));
+
+        const wWidth = interpolateAnchors(sec, [
+          [1.46, 1.8],
+          [1.75, 2.4],
+          [2.0, 2.1],
+          [2.25, 1.8],
+          [2.46, 0.9]
+        ]);
+
+        whipGlow.style.strokeDasharray = `${wSeg} ${whipLen * 2}`;
+        whipGlow.style.strokeDashoffset = `${-wStart}`;
+        whipGlow.setAttribute('stroke-width', (wWidth * 1.9).toFixed(2));
+
+        whipPath.style.strokeDasharray = `${wSeg} ${whipLen * 2}`;
+        whipPath.style.strokeDashoffset = `${-wStart}`;
+        whipPath.setAttribute('stroke-width', wWidth.toFixed(2));
+
+        whipGroupRef.current.setAttribute('opacity', wOp.toFixed(3));
+        // Tuck subtly inward toward top-right corner of finished V after 2.15s
+        const tuck = easeInOutCubic(range(sec, 2.12, 2.46));
         whipGroupRef.current.setAttribute(
           'transform',
-          `translate(${(-wOut * 12).toFixed(2)} ${(wOut * 6).toFixed(2)})`
+          `translate(${(-tuck * 7.5).toFixed(2)} ${(tuck * 4.5).toFixed(2)})`
         );
       }
 
-      // 7) Wordmark "Velmurugan Capital": emerges ~1.92s..2.46s centered at (160, 126..132)
+      // 7) Wordmark "Velmurugan Capital": ~46% soft white under the low loop at 2.00s, crisp white by 2.30s
       if (wordmarkRef.current) {
-        const wEase = easeOutCubic(range(sec, 1.92, 2.46));
-        const wy = (1 - wEase) * 6;
+        const wEase = easeInOutCubic(range(sec, 1.72, 2.3));
+        const wy = (1 - wEase) * 3;
         wordmarkRef.current.setAttribute('opacity', wEase.toFixed(3));
         wordmarkRef.current.setAttribute('transform', `translate(0 ${wy.toFixed(2)})`);
       }
 
-      // 8) Thin blue-to-lime gradient rule expanding from center underneath wordmark ~2.18s..2.58s
+      // 8) Thin blue-to-lime gradient rule expanding cleanly underneath wordmark ~2.08s..2.52s
       if (ruleRef.current) {
-        const rEase = easeOutQuart(range(sec, 2.18, 2.58));
+        const rEase = easeOutQuart(range(sec, 2.08, 2.52));
         const rw = 74 * rEase;
         const rx = 160 - rw / 2;
         ruleRef.current.setAttribute('x', rx.toFixed(2));
@@ -274,12 +450,13 @@ export function LogoSplash() {
         ruleRef.current.setAttribute('opacity', (rEase > 0.02 ? 1 : 0).toString());
       }
 
-      // 9) Subtle diagonal specular sheen gliding across finished V from 2.70s..3.52s (peaks ~3.00s left, ~3.30s right)
+      // 9) Broad glossy specular sheen gliding across finished V from 2.68s..3.64s
+      //    (peaking strongly across right lime arm and bottom fold around 3.25s!)
       if (sheenRectRef.current) {
-        const sProgress = range(sec, 2.7, 3.52);
+        const sProgress = range(sec, 2.68, 3.64);
         if (sProgress > 0 && sProgress < 1) {
-          const sx = 68 + sProgress * 158;
-          const sOp = Math.sin(sProgress * Math.PI) * 0.62;
+          const sx = 86 + sProgress * 144;
+          const sOp = Math.sin(sProgress * Math.PI) * 0.85;
           sheenRectRef.current.setAttribute('x', sx.toFixed(2));
           sheenRectRef.current.setAttribute('opacity', sOp.toFixed(3));
         } else {
@@ -331,25 +508,36 @@ export function LogoSplash() {
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="vcTracerGrad" x1="54" y1="0" x2="226" y2="120" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#1668F5" />
-            <stop offset="46%" stopColor="#2FC4FF" />
-            <stop offset="68%" stopColor="#35DFC2" />
-            <stop offset="86%" stopColor="#6CEE88" />
-            <stop offset="100%" stopColor="#D4FF24" />
+          <linearGradient id="vcTracerBlueGrad" x1="58" y1="0" x2="178" y2="162" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#1464F2" stopOpacity="0.56" />
+            <stop offset="28%" stopColor="#1F88FF" stopOpacity="0.9" />
+            <stop offset="68%" stopColor="#3CCEFF" stopOpacity="1" />
+            <stop offset="100%" stopColor="#8CF2FF" stopOpacity="1" />
           </linearGradient>
 
-          <linearGradient id="vcLoopGrad" x1="140" y1="100" x2="192" y2="144" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#0E8AD8" />
-            <stop offset="42%" stopColor="#16C4A2" />
-            <stop offset="78%" stopColor="#4FE08A" />
-            <stop offset="100%" stopColor="#B8ED3E" />
+          <linearGradient id="vcTracerExitGrad" x1="158" y1="156" x2="226" y2="28" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#2EE2D8" stopOpacity="0.92" />
+            <stop offset="48%" stopColor="#5CF09C" stopOpacity="1" />
+            <stop offset="100%" stopColor="#CFFF48" stopOpacity="1" />
           </linearGradient>
 
-          <linearGradient id="vcWhipGrad" x1="168" y1="98" x2="222" y2="32" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#4CD97B" />
-            <stop offset="55%" stopColor="#A6EC49" />
-            <stop offset="100%" stopColor="#D4FF24" />
+          <linearGradient id="vcLoopGrad" x1="130" y1="146" x2="210" y2="72" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#0AA6C2" />
+            <stop offset="32%" stopColor="#12C4A0" />
+            <stop offset="68%" stopColor="#3EDD88" />
+            <stop offset="100%" stopColor="#94EB4E" />
+          </linearGradient>
+
+          <linearGradient id="vcLoopEdgeGrad" x1="130" y1="148" x2="208" y2="72" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#72F7E8" stopOpacity="0.85" />
+            <stop offset="55%" stopColor="#96FFBE" stopOpacity="0.7" />
+            <stop offset="100%" stopColor="#EEFF94" stopOpacity="0.55" />
+          </linearGradient>
+
+          <linearGradient id="vcWhipGrad" x1="188" y1="106" x2="216" y2="28" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#58DD78" />
+            <stop offset="52%" stopColor="#A6ED49" />
+            <stop offset="100%" stopColor="#E4FF68" />
           </linearGradient>
 
           <linearGradient id="vcLeftArmGrad" x1="122" y1="43" x2="158" y2="104" gradientUnits="userSpaceOnUse">
@@ -379,19 +567,19 @@ export function LogoSplash() {
 
           <linearGradient id="vcSheenSweepGrad" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox">
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-            <stop offset="46%" stopColor="#E6F9FF" stopOpacity="0.88" />
-            <stop offset="58%" stopColor="#FFFFFF" stopOpacity="0.6" />
+            <stop offset="44%" stopColor="#EEFBFF" stopOpacity="0.92" />
+            <stop offset="60%" stopColor="#FFFFFF" stopOpacity="0.72" />
             <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
           </linearGradient>
 
           <radialGradient id="vcTracerTipHalo" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#E8FFFF" stopOpacity="0.95" />
-            <stop offset="35%" stopColor="#5BE8DC" stopOpacity="0.55" />
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+            <stop offset="38%" stopColor="#5BE8FF" stopOpacity="0.58" />
             <stop offset="100%" stopColor="#1558C9" stopOpacity="0" />
           </radialGradient>
 
           <clipPath id="vcLeftClip">
-            <rect ref={leftClipRectRef} x="95" y="38" width="90" height="0" />
+            <rect ref={leftClipRectRef} x="95" y="40" width="90" height="0" />
           </clipPath>
 
           <clipPath id="vcRightClip">
@@ -402,50 +590,6 @@ export function LogoSplash() {
             <path d={FULL_V_CLIP_D} />
           </clipPath>
         </defs>
-
-        {/* Outer soft luminous tracer tail + crisp core */}
-        <path
-          ref={tracerBaseRef}
-          d={TRACER_PATH_D}
-          stroke="url(#vcTracerGrad)"
-          strokeWidth="3.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0"
-        />
-        <path
-          ref={tracerCoreRef}
-          d={TRACER_PATH_D}
-          stroke="#DFFBFF"
-          strokeWidth="1.25"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0"
-        />
-
-        {/* Transient lower cyan/emerald looping ribbon that contracts into the V vertex */}
-        <g ref={loopGroupRef} opacity="0">
-          <path
-            ref={loopPathRef}
-            d={LOWER_LOOP_PATH_D}
-            stroke="url(#vcLoopGrad)"
-            strokeWidth="7.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </g>
-
-        {/* Transient curved lime right whip that retracts into the right arm */}
-        <g ref={whipGroupRef} opacity="0">
-          <path
-            ref={whipPathRef}
-            d={RIGHT_WHIP_PATH_D}
-            stroke="url(#vcWhipGrad)"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </g>
 
         {/* Left cobalt-to-teal ribbon arm */}
         <g ref={leftGroupRef} opacity="0">
@@ -464,27 +608,21 @@ export function LogoSplash() {
         {/* Bottom fold crease depth shading */}
         <path ref={foldPathRef} d={FOLD_CREASE_D} fill="url(#vcFoldCreaseGrad)" opacity="0" />
 
-        {/* Subtle glossy specular highlight sweeping across completed V (2.70s–3.52s) */}
+        {/* Subtle glossy specular highlight sweeping across completed V (2.68s–3.64s) */}
         <g clipPath="url(#vcFinishedVClip)">
           <rect
             ref={sheenRectRef}
-            x="68"
+            x="86"
             y="34"
-            width="36"
-            height="80"
+            width="52"
+            height="82"
             fill="url(#vcSheenSweepGrad)"
             transform="skewX(-22)"
             opacity="0"
           />
         </g>
 
-        {/* Luminous head spark following the tracer tip */}
-        <g ref={tracerHeadRef} opacity="0">
-          <circle ref={tracerHaloRef} cx="0" cy="0" r="6.5" fill="url(#vcTracerTipHalo)" />
-          <circle cx="0" cy="0" r="1.4" fill="#FFFFFF" />
-        </g>
-
-        {/* Upright real SVG wordmark centered at x=160, y=126..134 */}
+        {/* Upright real SVG wordmark behind the lingering low teal loop at ~2.00s */}
         <text
           ref={wordmarkRef}
           className="vc-splash-wordmark-svg"
@@ -507,6 +645,102 @@ export function LogoSplash() {
           fill="url(#vcRuleGrad)"
           opacity="0"
         />
+
+        {/* Single clean lower cyan/emerald looping ribbon keeping low through 2.00s */}
+        <g ref={loopGroupRef} opacity="0">
+          <path
+            ref={loopPathRef}
+            d={LOWER_LOOP_PATH_D}
+            stroke="url(#vcLoopGrad)"
+            strokeWidth="8.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            ref={loopEdgeRef}
+            d={LOWER_LOOP_PATH_D}
+            stroke="url(#vcLoopEdgeGrad)"
+            strokeWidth="2.0"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* Seamless curved lime right whip arcing off top-right edge through 2.42s */}
+        <g ref={whipGroupRef} opacity="0">
+          <path
+            ref={whipGlowRef}
+            d={RIGHT_WHIP_PATH_D}
+            stroke="url(#vcWhipGrad)"
+            strokeWidth="7.0"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.22"
+          />
+          <path
+            ref={whipPathRef}
+            d={RIGHT_WHIP_PATH_D}
+            stroke="url(#vcWhipGrad)"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* Early electric-blue -> cyan long thin luminous tracer tail */}
+        <path
+          ref={tracerGlowRef}
+          d={TRACER_PATH_D}
+          stroke="url(#vcTracerBlueGrad)"
+          strokeWidth="3.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0"
+        />
+        <path
+          ref={tracerBaseRef}
+          d={TRACER_PATH_D}
+          stroke="url(#vcTracerBlueGrad)"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0"
+        />
+        <path
+          ref={tracerCoreRef}
+          d={TRACER_PATH_D}
+          stroke="#ECFCFF"
+          strokeWidth="0.72"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0"
+        />
+
+        {/* Cyan -> mint -> lime up-right tracer continuation (no stray line across V) */}
+        <path
+          ref={tracerExitGlowRef}
+          d={TRACER_EXIT_PATH_D}
+          stroke="url(#vcTracerExitGrad)"
+          strokeWidth="4.0"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0"
+        />
+        <path
+          ref={tracerExitCoreRef}
+          d={TRACER_EXIT_PATH_D}
+          stroke="#E8FFF6"
+          strokeWidth="1.35"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0"
+        />
+
+        {/* Luminous head spark following the active tracer tip */}
+        <g ref={tracerHeadRef} opacity="0">
+          <circle ref={tracerHaloRef} cx="0" cy="0" r="4.6" fill="url(#vcTracerTipHalo)" />
+          <circle cx="0" cy="0" r="1.0" fill="#FFFFFF" />
+        </g>
       </svg>
     </div>
   );
