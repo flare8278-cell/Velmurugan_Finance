@@ -1,0 +1,213 @@
+/* ==========================================================================
+   Velmurugan Capital — Intro Logo Splash Animation (Folded Ribbon V)
+   ========================================================================== */
+
+.vc-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: #030407;
+  overflow: hidden;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.vc-splash.is-exiting {
+  opacity: 0;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+.vc-splash-glow {
+  position: absolute;
+  width: min(560px, 90vw);
+  height: min(560px, 90vw);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 48%, rgba(21, 88, 201, 0.24) 0%, transparent 56%),
+    radial-gradient(circle at 64% 46%, rgba(212, 255, 36, 0.14) 0%, transparent 52%);
+  filter: blur(28px);
+  opacity: 0;
+  transform: scale(0.76);
+  animation: vcGlowPulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.18s forwards;
+  pointer-events: none;
+}
+
+.vc-splash-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: 24px;
+}
+
+.vc-splash-mark {
+  width: clamp(138px, 28vw, 196px);
+  height: auto;
+  filter: drop-shadow(0 18px 42px rgba(21, 88, 201, 0.22));
+  animation: vcMarkFloat 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+
+.vc-ribbon-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.vc-ribbon-left {
+  clip-path: inset(0 0 100% 0);
+  animation: vcRibbonDrawDown 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+.vc-ribbon-fold {
+  opacity: 0;
+  transform: scale(0.92);
+  transform-origin: 108px 146px;
+  animation: vcFoldReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.44s forwards;
+}
+
+.vc-ribbon-right {
+  clip-path: inset(100% 0 0 0);
+  animation: vcRibbonDrawUp 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.46s forwards;
+}
+
+.vc-ribbon-sheen {
+  transform: translateX(0);
+  animation: vcRibbonSheen 0.68s cubic-bezier(0.4, 0, 0.2, 1) 0.88s forwards;
+}
+
+.vc-splash-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  padding-top: 2px;
+}
+
+.vc-splash-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  font-weight: 800;
+  font-style: normal;
+  font-size: clamp(24px, 4.8vw, 34px);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: #ffffff;
+  opacity: 0;
+  transform: translateY(16px);
+  animation: vcWordmarkRise 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.78s forwards;
+}
+
+@keyframes vcRibbonDrawDown {
+  0% {
+    clip-path: inset(0 0 100% 0);
+  }
+  100% {
+    clip-path: inset(0 0 0% 0);
+  }
+}
+
+@keyframes vcFoldReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+
+@keyframes vcRibbonDrawUp {
+  0% {
+    clip-path: inset(100% 0 0 0);
+  }
+  100% {
+    clip-path: inset(0% 0 0 0);
+  }
+}
+
+@keyframes vcRibbonSheen {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(460px);
+  }
+}
+
+@keyframes vcWordmarkRise {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vcGlowPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+}
+
+@keyframes vcMarkFloat {
+  0% {
+    transform: translateY(6px) scale(0.97);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-splash,
+  .vc-splash-glow,
+  .vc-splash-mark,
+  .vc-ribbon-left,
+  .vc-ribbon-fold,
+  .vc-ribbon-right,
+  .vc-ribbon-sheen,
+  .vc-splash-title {
+    animation: none !important;
+    transition: opacity 0.25s ease !important;
+  }
+
+  .vc-ribbon-left,
+  .vc-ribbon-right {
+    clip-path: inset(0 0 0 0);
+  }
+
+  .vc-ribbon-fold,
+  .vc-splash-title {
+    opacity: 1;
+    transform: none;
+  }
+
+  .vc-splash-glow {
+    opacity: 0.6;
+    transform: none;
+  }
+
+  .vc-ribbon-sheen {
+    display: none;
+  }
+}
