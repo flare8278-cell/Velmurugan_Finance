@@ -3,6 +3,8 @@ import './logo-splash.css';
 
 const SPLASH_HOLD_MS = 4000;
 const SPLASH_FADE_MS = 650;
+const SPLASH_REDUCED_HOLD_MS = 850;
+const SPLASH_REDUCED_FADE_MS = 300;
 
 export function LogoSplash() {
   const [phase, setPhase] = useState<'enter' | 'exit' | 'done'>('enter');
@@ -10,12 +12,19 @@ export function LogoSplash() {
   useEffect(() => {
     if (phase === 'done') return;
 
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     if (phase === 'exit') {
-      const doneTimer = window.setTimeout(() => setPhase('done'), SPLASH_FADE_MS);
+      const fadeMs = prefersReduced ? SPLASH_REDUCED_FADE_MS : SPLASH_FADE_MS;
+      const doneTimer = window.setTimeout(() => setPhase('done'), fadeMs);
       return () => window.clearTimeout(doneTimer);
     }
 
-    const exitTimer = window.setTimeout(() => setPhase('exit'), SPLASH_HOLD_MS);
+    const holdMs = prefersReduced ? SPLASH_REDUCED_HOLD_MS : SPLASH_HOLD_MS;
+    const exitTimer = window.setTimeout(() => setPhase('exit'), holdMs);
     return () => window.clearTimeout(exitTimer);
   }, [phase]);
 
@@ -30,7 +39,7 @@ export function LogoSplash() {
       <div className="vc-splash-glow" aria-hidden="true" />
       <div className="vc-splash-stage">
         <div className="vc-splash-mark" aria-hidden="true">
-          {/* Layer 0: True stroke-dashoffset outline trace across the entire V */}
+          {/* Layer 0: Smooth stroke-dashoffset outline trace (no raster drop-shadow) */}
           <svg
             className="vc-ribbon-svg vc-layer-trace"
             viewBox="0 0 240 176"
@@ -55,7 +64,7 @@ export function LogoSplash() {
             />
           </svg>
 
-          {/* Layer 1: HTML-clipped left cobalt-to-teal downward ribbon */}
+          {/* Layer 1: Left cobalt-to-teal downward ribbon (transform + opacity only) */}
           <div className="vc-ribbon-layer vc-layer-left">
             <svg
               className="vc-ribbon-svg"
@@ -77,7 +86,7 @@ export function LogoSplash() {
             </svg>
           </div>
 
-          {/* Layer 2: Bottom folded crease depth bridge */}
+          {/* Layer 2: Bottom folded crease depth bridge (transform + opacity only) */}
           <div className="vc-ribbon-layer vc-layer-fold">
             <svg
               className="vc-ribbon-svg"
@@ -99,7 +108,7 @@ export function LogoSplash() {
             </svg>
           </div>
 
-          {/* Layer 3: HTML-clipped right emerald-to-lime upward ribbon */}
+          {/* Layer 3: Right emerald-to-lime upward ribbon (transform + opacity only) */}
           <div className="vc-ribbon-layer vc-layer-right">
             <svg
               className="vc-ribbon-svg"
@@ -121,7 +130,7 @@ export function LogoSplash() {
             </svg>
           </div>
 
-          {/* Layer 4: Glossy sheen sweep across the assembled ribbon */}
+          {/* Layer 4: Glossy sheen sweep across the assembled ribbon (transform + opacity only) */}
           <div className="vc-ribbon-layer vc-layer-sheen">
             <svg
               className="vc-ribbon-svg"
@@ -133,7 +142,7 @@ export function LogoSplash() {
                 <linearGradient id="vcSheenGrad" x1="0" y1="0" x2="240" y2="176" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor="rgba(255,255,255,0)" />
                   <stop offset="44%" stopColor="rgba(255,255,255,0)" />
-                  <stop offset="50%" stopColor="rgba(255,255,255,0.58)" />
+                  <stop offset="50%" stopColor="rgba(255,255,255,0.52)" />
                   <stop offset="56%" stopColor="rgba(255,255,255,0)" />
                   <stop offset="100%" stopColor="rgba(255,255,255,0)" />
                 </linearGradient>

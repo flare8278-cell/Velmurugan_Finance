@@ -1,7 +1,10 @@
 /* ==========================================================================
-   Velmurugan Capital — Intro Logo Splash Animation (Folded Ribbon V, ~4.65s)
-   Uses true SVG stroke-dashoffset trace + HTML-clipped ribbon layers for
-   guaranteed frame-accurate draw animation in every browser engine.
+   Velmurugan Capital — Smooth GPU-Composited Intro Splash (~4.65s)
+   - All large motions use transform/opacity only (no animated blur, shadow,
+     clip-path paint, or letter-spacing layout reflow).
+   - Overlapping beats eliminate any dead static hold and flow into one
+     continuous dissolve handoff into sign-in.
+   - Honors prefers-reduced-motion with a calm opacity-only cross-fade.
    ========================================================================== */
 
 .vc-splash {
@@ -12,33 +15,33 @@
   place-items: center;
   background: #030407;
   overflow: hidden;
-  cursor: pointer;
   opacity: 1;
-  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
 }
 
 .vc-splash.is-exiting {
   opacity: 0;
-  transform: scale(1.035);
+  transform: translate3d(0, -10px, 0) scale(1.03);
   pointer-events: none;
 }
 
+/* Pure soft full-bleed radial aura — no blur filter cost and zero hard circle edge */
 .vc-splash-glow {
   position: absolute;
-  width: min(580px, 92vw);
-  height: min(580px, 92vw);
-  border-radius: 50%;
+  inset: -12%;
   background:
-    radial-gradient(circle at 38% 48%, rgba(21, 88, 201, 0.28) 0%, transparent 56%),
-    radial-gradient(circle at 64% 46%, rgba(212, 255, 36, 0.16) 0%, transparent 52%);
-  filter: blur(30px);
+    radial-gradient(ellipse 36% 42% at 44% 48%, rgba(21, 88, 201, 0.22) 0%, rgba(21, 88, 201, 0.08) 42%, rgba(21, 88, 201, 0) 76%),
+    radial-gradient(ellipse 34% 40% at 57% 46%, rgba(212, 255, 36, 0.13) 0%, rgba(212, 255, 36, 0.04) 40%, rgba(212, 255, 36, 0) 74%);
   opacity: 0;
-  transform: scale(0.7);
+  transform: translate3d(0, 0, 0) scale(0.84);
   animation:
-    vcGlowIgnite 1.3s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards,
-    vcGlowBreathe 2.4s ease-in-out 1.45s infinite alternate;
+    vcGlowIgnite 1.25s cubic-bezier(0.22, 1, 0.36, 1) 0s forwards,
+    vcGlowSettle 2.8s ease-in-out 1.25s forwards;
+  will-change: transform, opacity;
   pointer-events: none;
 }
 
@@ -49,14 +52,18 @@
   align-items: center;
   gap: 24px;
   padding: 24px;
+  transform: translate3d(0, 0, 0) scale(1);
+  animation: vcStageFloat 4.05s cubic-bezier(0.22, 1, 0.36, 1) 0s both;
+  will-change: transform;
 }
 
 .vc-splash-mark {
   position: relative;
   width: clamp(148px, 30vw, 212px);
   aspect-ratio: 240 / 176;
-  filter: drop-shadow(0 20px 46px rgba(21, 88, 201, 0.24));
-  animation: vcMarkStageIn 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  transform: translate3d(0, 0, 0) scale(1);
+  animation: vcMarkSettle 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+  will-change: transform;
 }
 
 .vc-ribbon-svg {
@@ -71,47 +78,57 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  will-change: clip-path, transform, opacity;
+  will-change: transform, opacity;
 }
 
-/* Layer 0: Bright stroke-dashoffset outline traces the V from nothing */
+/* Layer 0: Crisp SVG stroke trace without expensive filter drop-shadow */
 .vc-layer-trace {
   position: absolute;
   inset: 0;
-  animation: vcTraceFadeOut 0.55s ease 1.75s forwards;
+  opacity: 1;
+  animation: vcTraceFadeOut 0.7s cubic-bezier(0.22, 1, 0.36, 1) 1.55s forwards;
+  will-change: opacity;
 }
 
 .vc-trace-path {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  filter: drop-shadow(0 0 10px rgba(22, 184, 154, 0.65));
-  animation: vcStrokeTrace 1.05s cubic-bezier(0.37, 0, 0.2, 1) 0.12s forwards;
+  animation: vcStrokeTrace 1.1s cubic-bezier(0.32, 0, 0.18, 1) 0.12s forwards;
 }
 
-/* Layer 1: HTML div clip-path reliably sweeps left cobalt ribbon downward */
+/* Layer 1: Left cobalt-to-teal ribbon (compositor transform + opacity only) */
 .vc-layer-left {
-  clip-path: inset(0 0 100% 0);
-  animation: vcRibbonDrawDown 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.62s forwards;
+  opacity: 0;
+  transform-origin: 28% 12%;
+  transform: translate3d(-4px, -16px, 0) scaleY(0.12);
+  animation: vcRibbonLeftIn 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards;
 }
 
-/* Layer 2: Bottom folded crease pops cleanly into depth */
+/* Layer 2: Bottom folded crease depth bridge (compositor transform + opacity only) */
 .vc-layer-fold {
   opacity: 0;
-  transform: scale(0.84);
   transform-origin: 45% 83%;
-  animation: vcFoldReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) 1.32s forwards;
+  transform: translate3d(0, 8px, 0) scale(0.84);
+  animation: vcFoldIn 0.72s cubic-bezier(0.22, 1, 0.36, 1) 1.15s forwards;
 }
 
-/* Layer 3: HTML div clip-path reliably sweeps right emerald-lime ribbon upward */
+/* Layer 3: Right emerald-to-lime ribbon (compositor transform + opacity only) */
 .vc-layer-right {
-  clip-path: inset(100% 0 0 0);
-  animation: vcRibbonDrawUp 0.95s cubic-bezier(0.22, 1, 0.36, 1) 1.45s forwards;
+  opacity: 0;
+  transform-origin: 58% 88%;
+  transform: translate3d(4px, 16px, 0) scaleY(0.12);
+  animation: vcRibbonRightIn 1.08s cubic-bezier(0.22, 1, 0.36, 1) 1.32s forwards;
 }
 
-/* Layer 4: Glossy sheen sweep across the completed V */
+/* Layer 4: Diagonal sheen sweep (transform + opacity only) */
+.vc-layer-sheen {
+  opacity: 0;
+  animation: vcSheenLayerFade 1.05s cubic-bezier(0.4, 0, 0.2, 1) 2.55s forwards;
+}
+
 .vc-ribbon-sheen {
-  transform: translateX(0);
-  animation: vcRibbonSheen 0.95s cubic-bezier(0.4, 0, 0.2, 1) 2.55s forwards;
+  transform: translate3d(0, 0, 0);
+  animation: vcRibbonSheen 1.05s cubic-bezier(0.4, 0, 0.2, 1) 2.55s forwards;
 }
 
 .vc-splash-wordmark {
@@ -123,17 +140,19 @@
   padding-top: 2px;
 }
 
+/* Constant letter-spacing avoids per-frame layout reflow & text jitter */
 .vc-splash-title {
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
   font-weight: 800;
   font-style: normal;
   font-size: clamp(24px, 4.8vw, 35px);
-  letter-spacing: 0.045em;
+  letter-spacing: -0.025em;
   line-height: 1.15;
   color: #ffffff;
   opacity: 0;
-  transform: translateY(20px);
-  animation: vcWordmarkRise 0.95s cubic-bezier(0.22, 1, 0.36, 1) 2.1s forwards;
+  transform: translate3d(0, 16px, 0) scale(0.98);
+  animation: vcWordmarkRise 0.95s cubic-bezier(0.22, 1, 0.36, 1) 1.95s forwards;
+  will-change: transform, opacity;
 }
 
 .vc-splash-rule {
@@ -141,10 +160,11 @@
   height: 2.5px;
   border-radius: 999px;
   background: linear-gradient(90deg, #1558C9 0%, #16B89A 50%, #D4FF24 100%);
-  transform: scaleX(0);
-  transform-origin: center;
   opacity: 0;
-  animation: vcRuleExpand 0.8s cubic-bezier(0.22, 1, 0.36, 1) 2.5s forwards;
+  transform: translate3d(0, 0, 0) scaleX(0);
+  transform-origin: center;
+  animation: vcRuleExpand 0.9s cubic-bezier(0.22, 1, 0.36, 1) 2.35s forwards;
+  will-change: transform, opacity;
 }
 
 @keyframes vcStrokeTrace {
@@ -165,117 +185,178 @@
   }
 }
 
-@keyframes vcRibbonDrawDown {
-  0% {
-    clip-path: inset(0 0 100% 0);
-  }
-  100% {
-    clip-path: inset(0 0 0% 0);
-  }
-}
-
-@keyframes vcFoldReveal {
+@keyframes vcRibbonLeftIn {
   0% {
     opacity: 0;
-    transform: scale(0.84);
+    transform: translate3d(-4px, -16px, 0) scaleY(0.12);
+  }
+  24% {
+    opacity: 1;
   }
   100% {
-    opacity: 0.94;
-    transform: scale(1);
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
   }
 }
 
-@keyframes vcRibbonDrawUp {
+@keyframes vcFoldIn {
   0% {
-    clip-path: inset(100% 0 0 0);
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.84);
   }
   100% {
-    clip-path: inset(0% 0 0 0);
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vcRibbonRightIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(4px, 16px, 0) scaleY(0.12);
+  }
+  24% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes vcSheenLayerFade {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
 @keyframes vcRibbonSheen {
   0% {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   100% {
-    transform: translateX(520px);
+    transform: translate3d(520px, 0, 0);
   }
 }
 
 @keyframes vcWordmarkRise {
   0% {
     opacity: 0;
-    transform: translateY(20px);
-    letter-spacing: 0.045em;
+    transform: translate3d(0, 16px, 0) scale(0.98);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
-    letter-spacing: -0.025em;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes vcRuleExpand {
   0% {
     opacity: 0;
-    transform: scaleX(0);
+    transform: translate3d(0, 0, 0) scaleX(0);
   }
   100% {
     opacity: 0.95;
-    transform: scaleX(1);
+    transform: translate3d(0, 0, 0) scaleX(1);
   }
 }
 
 @keyframes vcGlowIgnite {
   0% {
     opacity: 0;
-    transform: scale(0.7);
+    transform: translate3d(0, 0, 0) scale(0.84);
   }
   100% {
-    opacity: 0.85;
-    transform: scale(1);
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-@keyframes vcGlowBreathe {
+@keyframes vcGlowSettle {
   0% {
-    opacity: 0.72;
-    transform: scale(0.98);
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0) scale(1);
   }
-  100% {
+  55% {
     opacity: 1;
-    transform: scale(1.06);
-  }
-}
-
-@keyframes vcMarkStageIn {
-  0% {
-    transform: translateY(14px) scale(0.91);
+    transform: translate3d(0, 0, 0) scale(1.05);
   }
   100% {
-    transform: translateY(0) scale(1);
+    opacity: 0.72;
+    transform: translate3d(0, 0, 0) scale(1.09);
   }
 }
 
+@keyframes vcMarkSettle {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.94);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vcStageFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  78% {
+    transform: translate3d(0, -2px, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(0, -4px, 0) scale(1.016);
+  }
+}
+
+/* Properly honor prefers-reduced-motion: calm opacity-only cross-fade */
 @media (prefers-reduced-motion: reduce) {
-  /* Keep the requested 4s gentle draw/fade brand intro visible while
-     suppressing zoom, float, and sheen motion for vestibular comfort. */
+  .vc-splash {
+    transition: opacity 0.3s ease;
+  }
+
   .vc-splash.is-exiting {
     transform: none;
   }
 
+  .vc-splash-glow,
+  .vc-splash-stage,
   .vc-splash-mark,
-  .vc-splash-glow {
-    animation: none;
+  .vc-layer-trace,
+  .vc-trace-path,
+  .vc-layer-left,
+  .vc-layer-fold,
+  .vc-layer-right,
+  .vc-layer-sheen,
+  .vc-ribbon-sheen,
+  .vc-splash-title,
+  .vc-splash-rule {
+    animation: none !important;
+    transform: none !important;
   }
 
-  .vc-splash-glow {
-    opacity: 0.72;
-    transform: none;
-  }
-
+  .vc-layer-trace,
   .vc-layer-sheen {
     display: none;
+  }
+
+  .vc-splash-glow {
+    opacity: 0.65;
+  }
+
+  .vc-layer-left,
+  .vc-layer-fold,
+  .vc-layer-right,
+  .vc-splash-title,
+  .vc-splash-rule {
+    opacity: 1;
   }
 }
