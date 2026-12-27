@@ -20,10 +20,13 @@ test('LogoSplash implements Minimalist Folded Ribbon V intro animation playing o
   assert.match(splashCode, /phase === 'done'.*return null/, 'Splash must unmount cleanly after fading out');
   assert.doesNotMatch(splashCode, /sessionStorage|localStorage/, 'Splash must play every time the app opens or reloads');
 
+  assert.match(splashCss, /@keyframes vcStrokeTrace/, 'CSS must animate true stroke-dashoffset trace of the V');
   assert.match(splashCss, /@keyframes vcRibbonDrawDown/, 'CSS must animate left ribbon draw');
   assert.match(splashCss, /@keyframes vcRibbonDrawUp/, 'CSS must animate right ribbon draw');
   assert.match(splashCss, /@keyframes vcRibbonSheen/, 'CSS must animate light sheen sweep');
   assert.match(splashCss, /@keyframes vcRuleExpand/, 'CSS must animate accent rule expansion');
+  assert.match(splashCss, /vc-layer-left/, 'Left ribbon must use HTML div layer clip-path for cross-browser draw');
+  assert.match(splashCss, /vc-layer-right/, 'Right ribbon must use HTML div layer clip-path for cross-browser draw');
   assert.match(splashCss, /prefers-reduced-motion:\s*reduce/, 'CSS must respect reduced motion preference');
   assert.match(splashCss, /font-style:\s*normal/, 'Wordmark must stay upright professional style');
 
