@@ -13,7 +13,9 @@
   place-items: center;
   background: #000408;
   overflow: hidden;
+  contain: strict;
   opacity: 1;
+  transform: translateZ(0);
   transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
@@ -31,6 +33,7 @@
     radial-gradient(ellipse 46% 36% at 42% 48%, rgba(16, 62, 118, 0.36) 0%, rgba(11, 34, 64, 0.16) 46%, rgba(0, 4, 8, 0) 78%),
     radial-gradient(ellipse 44% 34% at 60% 48%, rgba(30, 82, 56, 0.28) 0%, rgba(15, 36, 24, 0.12) 48%, rgba(0, 4, 8, 0) 78%);
   pointer-events: none;
+  contain: strict;
 }
 
 .vc-splash-canvas {
@@ -40,7 +43,9 @@
   height: 100vh;
   max-width: 100%;
   max-height: 100%;
-  overflow: visible;
+  overflow: hidden;
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .vc-splash-wordmark-svg {

@@ -8,6 +8,7 @@ import '@fontsource/plus-jakarta-sans/latin-700.css';
 import '@fontsource/plus-jakarta-sans/latin-800.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
+import {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App';
 import {LogoSplash} from './LogoSplash';
@@ -18,9 +19,30 @@ import {applyTheme, detectInitialThemeScope, readStoredTheme} from './theme';
 const initialScope = detectInitialThemeScope();
 applyTheme(readStoredTheme(initialScope), {scope: initialScope, persist: false});
 
-createRoot(document.getElementById('root')!).render(
-  <>
-    <App />
-    <LogoSplash />
-  </>
-);
+function Root() {
+  const [mountApp, setMountApp] = useState(false);
+
+  useEffect(() => {
+    let mounted = false;
+    const triggerMount = () => {
+      if (mounted) return;
+      mounted = true;
+      setMountApp(true);
+    };
+    window.addEventListener('vc:splash-settled', triggerMount, {once: true});
+    const fallbackTimer = window.setTimeout(triggerMount, 5000);
+    return () => {
+      window.removeEventListener('vc:splash-settled', triggerMount);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, []);
+
+  return (
+    <>
+      {mountApp && <App />}
+      <LogoSplash />
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<Root />);
