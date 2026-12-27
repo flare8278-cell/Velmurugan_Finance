@@ -1728,15 +1728,6 @@ export default function App() {
             <small className="brand-subtitle">EST. 2026 · CLEAR ACCOUNTS</small>
           </span>
         </a>
-        <div className="business-switch">
-          <span className={'avatar gold-avatar' + (owner ? ' is-logo' : '')}>
-            {owner ? <BrandMark size={20} /> : avatarInitial(data.clients[0]?.name, 'C')}
-          </span>
-          <div className="business-switch-text">
-            <strong>Velmurugan Capital</strong>
-            <small>{owner ? 'Active ledger' : 'Personal view'}</small>
-          </div>
-        </div>
         <p className="nav-label">{owner ? 'MAIN WORKSPACE' : 'CLIENT PORTAL'}</p>
         <nav>
           {pages.map(p => (
@@ -1776,10 +1767,6 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <strong>A little clarity, every day.</strong>
-            Every balance comes from your secure account records.
-          </div>
           <div className="sidebar-user">
             <span className={'avatar gold-avatar' + (!owner && clientProfilePhotoUrl ? ' has-photo' : '')}>
               {!owner && clientProfilePhotoUrl ? (
