@@ -45,15 +45,24 @@ test('App.tsx implements borrower Home, Loans, Profile views and mobile bottom t
   assert.match(appCode, /<BorrowerLoansView/, 'Must render BorrowerLoansView on loans');
   assert.match(appCode, /<BorrowerProfileView/, 'Must render BorrowerProfileView on profile');
 
-  // Borrower Home: monthly status distinguishing upcoming from paid + exact 4 cards, no lower panels
-  assert.match(appCode, /summarizeBorrowerHome\(/, 'Home must derive metrics via summarizeBorrowerHome');
-  assert.match(appCode, /className=\{'borrower-home-status(?:\s+bh-hero)?\s*'\s*\+\s*statusClass\}/, 'Home must render borrower-home-status card');
-  assert.match(appCode, /Current month paid/, 'Home cleared status must identify paid current-month interest');
-  assert.match(appCode, /Posted interest cleared · Upcoming \(pre-posting\)/, 'Home cleared status must distinguish pre-posting upcoming from paid');
-  assert.match(appCode, /label="Total outstanding"/, 'Home must render Total outstanding card');
-  assert.doesNotMatch(appCode, /label="Upcoming interest estimate"/, 'Home must not duplicate Upcoming interest estimate card');
-  assert.match(appCode, /label="Posted unpaid interest"/, 'Home must render Posted unpaid interest card');
-  assert.match(appCode, /label="Active loans"/, 'Home must render Active loans card');
+  // Borrower Home: exactly three summary cards, in order
+  const homeCode = appCode.slice(
+    appCode.indexOf('function BorrowerHomeView('),
+    appCode.indexOf('function BorrowerLoansView(')
+  );
+  assert.match(homeCode, /summarizeClientHome\(/, 'Home must derive figures via summarizeClientHome');
+  assert.deepEqual(
+    [...homeCode.matchAll(/<h2 id="bh-[a-z]+">([^<]+)<\/h2>/g)].map(m => m[1]),
+    ['Total outstanding', 'Due this month', 'Active loans'],
+    'Home must render exactly three summary cards in order'
+  );
+  assert.match(homeCode, /You’re all paid up this month/, 'Home must show the paid-up message');
+  assert.match(homeCode, /No payments due this month/, 'Home must show the nothing-scheduled message');
+  assert.match(homeCode, /pastUnpaid === 0 \? \([\s\S]{0,80}You’re all paid up/, 'Paid-up message requires no older dues');
+  assert.match(homeCode, /Past payments still unpaid · /, 'Home must show older unpaid payments');
+  assert.match(homeCode, /Past payment amount unavailable/, 'Home must not show ₹0 for an unknown past amount');
+  assert.match(homeCode, /View loans/, 'Home must link to the Loans page');
+  assert.doesNotMatch(homeCode, /Posted unpaid interest|<Stat\b/, 'Home must not show extra metrics');
 
   // Installment placeholders removed from borrower screens
   assert.ok(!appCode.includes('No persisted installment schedule'), 'Must remove installment schedule placeholder notice');
@@ -106,7 +115,6 @@ test('styles.css contains mobile bottom nav and borrower view styling', () => {
   assert.match(css, /\.borrower-shell\s+\.main-content\s*\{[\s\S]*?padding-bottom:/, 'main-content must have bottom padding on mobile in borrower-shell');
 
   // Component styles
-  assert.match(css, /\.borrower-home-status\.status-cleared/, 'CSS must style green cleared Home monthly status');
   assert.match(css, /\.loan-scope-bar/, 'CSS must style loan active/closed filter tabs');
   assert.match(css, /\.borrower-month-status-card/, 'CSS must style borrower-month-status-card');
   assert.match(css, /\.borrower-month-status-card\.status-overdue/, 'CSS must style overdue status card');
@@ -120,6 +128,7 @@ test('styles.css contains mobile bottom nav and borrower view styling', () => {
 
   const themeCss = readFileSync(resolve(root, 'src/paty-theme.css'), 'utf8');
   assert.match(themeCss, /\.topbar\s*\{\s*background:\s*rgba\(16,\s*26,\s*38,\s*0\.96\)/, 'paty-theme.css must keep opaque 0.96 topbar background');
+  assert.match(themeCss, /\.bh-cards/, 'paty-theme.css must style Client Home cards');
   assert.match(themeCss, /\.b-seg-tabs/, 'paty-theme.css must style segmented borrower loan tabs');
   assert.match(themeCss, /\.b-loan-card/, 'paty-theme.css must style borrower loan cards');
   assert.match(themeCss, /\.b-detail-hero/, 'paty-theme.css must style borrower detail hero card');

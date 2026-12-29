@@ -112,12 +112,12 @@ import {
   partitionAndSortBorrowerLoans,
   previewInstallmentPaymentAllocation,
   sumMoney,
-  summarizeBorrowerHome,
   summarizeClientLoanBoxes,
   summarizeDailyCollections,
   summarizePaymentLoanDueSchedule,
   toPaise
 } from './borrowerLedger';
+import {summarizeClientHome} from './clientHomeSummary';
 import {
   getPaymentClientOptions,
   getPaymentSelectableLoans,
@@ -6601,6 +6601,39 @@ function chargeBadgeTone(status: string): string {
   return 'neutral';
 }
 
+function homeMoney(value: number): string {
+  return money(value).replace(/\.00$/, '');
+}
+
+function dayMonth(ymd: string): string {
+  return new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'long'
+  });
+}
+
+function HomeBreakdown({
+  monthlyInterest,
+  installment
+}: {
+  monthlyInterest: string;
+  installment: string;
+}) {
+  return (
+    <dl className="bh-breakdown">
+      <div>
+        <dt>Monthly interest loans</dt>
+        <dd>{monthlyInterest}</dd>
+      </div>
+      <div>
+        <dt>Installment loans</dt>
+        <dd>{installment}</dd>
+      </div>
+    </dl>
+  );
+}
+
 function BorrowerHomeView({
   borrower,
   loans,
@@ -6624,99 +6657,14 @@ function BorrowerHomeView({
   ) => void;
 }) {
   const [selectedPresetAmount, setSelectedPresetAmount] = useState<string>('50000');
-  const summary = summarizeBorrowerHome(
+  const summary = summarizeClientHome(
     loans,
     charges,
     payments,
     businessDateValue,
     installments
   );
-  const monthText = monthLabel(summary.currentMonthKey);
-
-  const overdueBreakdownParts: string[] = [];
-  if (summary.overdueInstallmentCount > 0) {
-    overdueBreakdownParts.push(
-      `${summary.overdueInstallmentCount} ${summary.overdueInstallmentCount === 1 ? 'installment' : 'installments'}`
-    );
-  }
-  if (summary.overdueChargeCount > 0) {
-    overdueBreakdownParts.push(
-      `${summary.overdueChargeCount} monthly ${summary.overdueChargeCount === 1 ? 'charge' : 'charges'}`
-    );
-  }
-  const overdueBreakdownText = overdueBreakdownParts.join(' · ');
-
-  const interestHint =
-    summary.overdueCount > 0
-      ? `${summary.overdueCount} overdue (${overdueBreakdownText})`
-      : summary.dueTodayCount > 0
-      ? `${summary.dueTodayCount} due today · ${money(summary.unpaidInterest)} open`
-      : summary.unpaidChargeCount > 0
-      ? `${summary.unpaidChargeCount} open posted ${summary.unpaidChargeCount === 1 ? 'charge' : 'charges'}`
-      : 'No unpaid posted charges';
-
-  const upcomingHint =
-    summary.advanceInterestCredit > 0
-      ? `After ${money(summary.advanceInterestCredit)} advance credit · ${
-          summary.earliestNextDueOn
-            ? `Next charge ${date(summary.earliestNextDueOn)}`
-            : 'Active loans'
-        }`
-      : summary.earliestNextDueOn
-      ? `Pre-posting estimate · Next charge ${date(summary.earliestNextDueOn)}`
-      : 'No active principal accruing interest';
-
-  const activeLoansHint =
-    summary.closedLoansCount > 0
-      ? `${summary.closedLoansCount} closed · Access receipts in Loans`
-      : summary.totalLoansCount > 0
-      ? 'All recorded loans active'
-      : 'No loans on record';
-
-  const isCleared = summary.statusKind === 'settled';
-  const hasOverdueOrDue =
-    summary.statusKind === 'overdue' ||
-    summary.statusKind === 'due_today' ||
-    summary.unpaidInterest > 0;
-
-  const statusClass = isCleared
-    ? 'status-cleared'
-    : hasOverdueOrDue
-    ? 'status-overdue'
-    : 'status-warm';
-
-  const dueDateRaw = summary.earliestNextDueOn || businessDateValue;
-  const dueDelta = !isCleared ? formatDueDeltaLabel(dueDateRaw, businessDateValue) : '';
-  const dueDateLabel = date(dueDateRaw);
-
-  let statusBadge = 'Due';
-  let statusHeadline = money(summary.totalBalance);
-
-  if (summary.statusKind === 'settled') {
-    statusBadge = summary.totalLoansCount > 0 ? 'Settled' : 'No active loans';
-    statusHeadline = money(0);
-  } else if (summary.statusKind === 'overdue') {
-    statusBadge = `${summary.overdueCount} Overdue`;
-    statusHeadline = money(summary.overdueAmount);
-  } else if (summary.statusKind === 'due_today') {
-    statusBadge = `${summary.dueTodayCount} Due today`;
-    statusHeadline = money(summary.unpaidInterest);
-  } else if (summary.unpaidInterest > 0) {
-    statusBadge = 'Due now';
-    statusHeadline = money(summary.unpaidInterest);
-  } else if (summary.statusKind === 'cleared_paid') {
-    statusBadge = 'Current month paid';
-    statusHeadline =
-      summary.upcomingInterestEstimate > 0
-        ? money(summary.upcomingInterestEstimate)
-        : money(summary.totalBalance);
-  } else {
-    statusBadge = 'Posted interest cleared · Upcoming (pre-posting)';
-    statusHeadline =
-      summary.upcomingInterestEstimate > 0
-        ? money(summary.upcomingInterestEstimate)
-        : money(summary.totalBalance);
-  }
+  const {outstanding, dueThisMonth, activeLoansCount, closedLoansCount} = summary;
 
   return (
     <div className="bh-shell">
@@ -6725,65 +6673,81 @@ function BorrowerHomeView({
         title={'Hello, ' + (borrower?.name.split(' ')[0] || 'there') + '.'}
       />
 
-      <section className={'borrower-home-status bh-hero ' + statusClass}>
-        <div className="bh-hero-main">
-          <div className="bh-hero-left">
-            <div className="bh-hero-badges">
-              <span
-                className={
-                  'borrower-charge-badge ' +
-                  (isCleared ? 'paid' : hasOverdueOrDue ? 'overdue' : 'warm')
-                }
-              >
-                {isCleared && <CheckIcon size={13} />}
-                <span>{statusBadge}</span>
-              </span>
-              {dueDelta && (
-                <span className={'bh-countdown-pill ' + (hasOverdueOrDue ? 'is-urgent' : '')}>
-                  <ClockIcon size={12} /> {dueDateLabel} · {dueDelta}
-                </span>
-              )}
-            </div>
-            <strong className="borrower-home-status-title bh-hero-amount">
-              {statusHeadline}
-            </strong>
-          </div>
+      <div className="bh-cards">
+        <section className="bh-card is-feature" aria-labelledby="bh-outstanding">
+          <h2 id="bh-outstanding">Total outstanding</h2>
+          {outstanding.total === null ? (
+            <strong className="bh-card-value is-text">Not available</strong>
+          ) : (
+            <strong className="bh-card-value">{homeMoney(outstanding.total)}</strong>
+          )}
+          <HomeBreakdown
+            monthlyInterest={homeMoney(outstanding.monthlyInterest)}
+            installment={
+              outstanding.installment === null
+                ? 'Not available'
+                : homeMoney(outstanding.installment)
+            }
+          />
+        </section>
 
-          <div className="bh-hero-right">
-            <button
-              type="button"
-              className="bh-cta-btn"
-              onClick={() => onOpenLoans('active')}
-            >
-              View loans <ChevronRightIcon size={16} />
-            </button>
-          </div>
-        </div>
-      </section>
+        <section className="bh-card" aria-labelledby="bh-due">
+          <h2 id="bh-due">Due this month</h2>
+          {dueThisMonth.state === 'none_scheduled' ? (
+            <strong className="bh-card-value is-text">No payments due this month</strong>
+          ) : dueThisMonth.state === 'unavailable' ? (
+            <>
+              <strong className="bh-card-value is-text">Not available</strong>
+              <p className="bh-card-note">
+                An installment schedule is missing. Please contact us for the amount due.
+              </p>
+            </>
+          ) : (
+            <>
+              <strong className="bh-card-value">{homeMoney(dueThisMonth.total)}</strong>
+              {dueThisMonth.nextDueOn ? (
+                <p
+                  className={
+                    'bh-card-note' +
+                    (dueThisMonth.nextDueOn < businessDateValue ? ' is-late' : '')
+                  }
+                >
+                  {dueThisMonth.nextDueOn < businessDateValue ? 'Was due' : 'Next due'}{' '}
+                  {dayMonth(dueThisMonth.nextDueOn)}
+                </p>
+              ) : dueThisMonth.pastUnpaid === 0 ? (
+                <p className="bh-card-note">You’re all paid up this month</p>
+              ) : null}
+              <HomeBreakdown
+                monthlyInterest={homeMoney(dueThisMonth.monthlyInterest)}
+                installment={homeMoney(dueThisMonth.installment)}
+              />
+            </>
+          )}
+          {dueThisMonth.pastUnpaid === null ? (
+            <p className="bh-card-past">Past payment amount unavailable</p>
+          ) : dueThisMonth.pastUnpaid > 0 ? (
+            <p className="bh-card-past is-late">
+              Past payments still unpaid · {homeMoney(dueThisMonth.pastUnpaid)}
+            </p>
+          ) : null}
+        </section>
 
-      <div className="stats borrower-home-stats bh-stats">
-        <Stat
-          label="Total outstanding"
-          value={money(summary.totalBalance)}
-          feature
-          onClick={() => onOpenLoans('active')}
-        />
-        <Stat
-          label="Posted unpaid interest"
-          value={money(summary.unpaidInterest)}
-          onClick={() => onOpenLoans('active')}
-        />
-        <Stat
-          label="Active loans"
-          value={String(summary.activeLoansCount)}
-          onClick={() =>
-            onOpenLoans(
-              summary.activeLoansCount === 0 && summary.closedLoansCount > 0
-                ? 'closed'
-                : 'active'
-            )
-          }
-        />
+        <section className="bh-card" aria-labelledby="bh-active">
+          <h2 id="bh-active">Active loans</h2>
+          <strong className="bh-card-value">
+            {activeLoansCount} active {activeLoansCount === 1 ? 'loan' : 'loans'}
+          </strong>
+          <button
+            type="button"
+            className="text-button bh-card-link"
+            onClick={() =>
+              onOpenLoans(activeLoansCount === 0 && closedLoansCount > 0 ? 'closed' : 'active')
+            }
+          >
+            View loans <ChevronRightIcon size={16} />
+          </button>
+        </section>
       </div>
 
       <details className="bh-request-section">
