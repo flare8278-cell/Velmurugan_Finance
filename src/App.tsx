@@ -6665,6 +6665,20 @@ function BorrowerHomeView({
     installments
   );
   const {outstanding, dueThisMonth, activeLoansCount, closedLoansCount} = summary;
+  const openLoans = () =>
+    onOpenLoans(activeLoansCount === 0 && closedLoansCount > 0 ? 'closed' : 'active');
+
+  const isOverdue =
+    (dueThisMonth.pastUnpaid ?? 0) > 0 ||
+    (dueThisMonth.nextDueOn !== null && dueThisMonth.nextDueOn < businessDateValue);
+  const dueTone =
+    dueThisMonth.state === 'unavailable'
+      ? 'is-unknown'
+      : isOverdue
+      ? 'is-overdue'
+      : dueThisMonth.state === 'due'
+      ? 'is-due'
+      : 'is-clear';
 
   return (
     <div className="bh-shell">
@@ -6674,8 +6688,18 @@ function BorrowerHomeView({
       />
 
       <div className="bh-cards">
-        <section className="bh-card is-feature" aria-labelledby="bh-outstanding">
-          <h2 id="bh-outstanding">Total outstanding</h2>
+        <section className="bh-card is-total" aria-labelledby="bh-outstanding">
+          <div className="bh-card-head">
+            <h2 id="bh-outstanding">Total outstanding</h2>
+            <button
+              type="button"
+              className="bh-card-open"
+              aria-label="Total outstanding: open loans"
+              onClick={openLoans}
+            >
+              <ChevronRightIcon size={16} />
+            </button>
+          </div>
           {outstanding.total === null ? (
             <strong className="bh-card-value is-text">Not available</strong>
           ) : (
@@ -6691,8 +6715,18 @@ function BorrowerHomeView({
           />
         </section>
 
-        <section className="bh-card" aria-labelledby="bh-due">
-          <h2 id="bh-due">Due this month</h2>
+        <section className={'bh-card ' + dueTone} aria-labelledby="bh-due">
+          <div className="bh-card-head">
+            <h2 id="bh-due">Due this month</h2>
+            <button
+              type="button"
+              className="bh-card-open"
+              aria-label="Due this month: open loans"
+              onClick={openLoans}
+            >
+              <ChevronRightIcon size={16} />
+            </button>
+          </div>
           {dueThisMonth.state === 'none_scheduled' ? (
             <strong className="bh-card-value is-text">No payments due this month</strong>
           ) : dueThisMonth.state === 'unavailable' ? (
@@ -6706,12 +6740,7 @@ function BorrowerHomeView({
             <>
               <strong className="bh-card-value">{homeMoney(dueThisMonth.total)}</strong>
               {dueThisMonth.nextDueOn ? (
-                <p
-                  className={
-                    'bh-card-note' +
-                    (dueThisMonth.nextDueOn < businessDateValue ? ' is-late' : '')
-                  }
-                >
+                <p className="bh-card-note">
                   {dueThisMonth.nextDueOn < businessDateValue ? 'Was due' : 'Next due'}{' '}
                   {dayMonth(dueThisMonth.nextDueOn)}
                 </p>
@@ -6727,23 +6756,21 @@ function BorrowerHomeView({
           {dueThisMonth.pastUnpaid === null ? (
             <p className="bh-card-past">Past payment amount unavailable</p>
           ) : dueThisMonth.pastUnpaid > 0 ? (
-            <p className="bh-card-past is-late">
+            <p className="bh-card-past">
               Past payments still unpaid · {homeMoney(dueThisMonth.pastUnpaid)}
             </p>
           ) : null}
         </section>
 
-        <section className="bh-card" aria-labelledby="bh-active">
+        <section className="bh-card is-active-loans" aria-labelledby="bh-active">
           <h2 id="bh-active">Active loans</h2>
           <strong className="bh-card-value">
             {activeLoansCount} active {activeLoansCount === 1 ? 'loan' : 'loans'}
           </strong>
           <button
             type="button"
-            className="text-button bh-card-link"
-            onClick={() =>
-              onOpenLoans(activeLoansCount === 0 && closedLoansCount > 0 ? 'closed' : 'active')
-            }
+            className="bh-card-link"
+            onClick={openLoans}
           >
             View loans <ChevronRightIcon size={16} />
           </button>
