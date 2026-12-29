@@ -1725,7 +1725,7 @@ export default function App() {
             <span className="brand-title">
               Velmurugan <b className="gold">Capital</b>
             </span>
-            <small className="brand-subtitle">EST. 2026 · CLEAR ACCOUNTS</small>
+            <small className="brand-subtitle">EST. 2026</small>
           </span>
         </a>
         <p className="nav-label">{owner ? 'MAIN WORKSPACE' : 'CLIENT PORTAL'}</p>
@@ -5344,7 +5344,7 @@ function PageIntro({
   subtitle,
   actions
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   subtitle?: string;
   actions?: ReactNode;
@@ -5352,7 +5352,7 @@ function PageIntro({
   return (
     <div className="page-intro">
       <div>
-        <p className="eyebrow">{eyebrow}</p>
+        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
         <h1>{title}</h1>
         {subtitle && <p className="muted">{subtitle}</p>}
       </div>
@@ -6683,7 +6683,6 @@ function BorrowerHomeView({
   return (
     <div className="bh-shell">
       <PageIntro
-        eyebrow="ACCOUNT SUMMARY"
         title={'Hello, ' + (borrower?.name.split(' ')[0] || 'there') + '.'}
       />
 
@@ -6927,7 +6926,6 @@ function BorrowerLoansView({
     return (
       <>
         <PageIntro
-          eyebrow="YOUR LOANS"
           title="Your loans."
         />
 
